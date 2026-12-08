@@ -28,7 +28,7 @@ import re
 import threading
 from typing import Iterator
 
-from .adaptation import KNOWN_SIGNALS, TOPICS, Adaptation, sample_length, style_notes
+from .adaptation import BOUNDS, DEFAULTS, KNOWN_SIGNALS, TOPIC_NAMES, TOPICS, Adaptation, sample_length, style_notes
 from .clock import Clock, human_elapsed, human_now
 from .db import Database
 from .llm import LLMClient, LLMError
@@ -366,6 +366,9 @@ class Tikhon:
         return {
             "mood": {"energy": round(m.energy, 3), "valence": round(m.valence, 3), "text": describe(m), "pose": pose(m)},
             "adaptation": self.adaptation.get(viewer_id),
+            "defaults": DEFAULTS,
+            "bounds": {k: list(v) for k, v in BOUNDS.items()},
+            "topic_names": TOPIC_NAMES,
             "adaptation_log": [dict(r) for r in self.db.adaptation_log(viewer_id)[:20]],
             "facts": [dict(r) for r in self.db.facts(viewer_id)],
             "open_topics": self.memory.topics(viewer_id),

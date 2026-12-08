@@ -1,5 +1,64 @@
 <!DOCTYPE html>
 <html lang="ru">
-<head><meta charset="utf-8"><title>ded_tikhon — стрим</title></head>
-<body><p>Стрим скоро начнётся.</p></body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ded_tikhon — стрим</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="stage" aria-label="Кадр стрима">
+    <div id="scene"></div>
+    <div id="live-badge"><span class="dot"></span>В ЭФИРЕ · ded_tikhon · Minecraft</div>
+    <div id="subtitles" aria-live="polite"></div>
+    <div id="lag" hidden>
+      <div class="lag-text">Соединение потеряно, переподключаюсь…</div>
+    </div>
+  </main>
+
+  <aside id="overlay" aria-label="Чат">
+    <header class="ov-head">
+      <nav class="tabs" role="tablist">
+        <button role="tab" class="tab active" data-tab="chat" aria-selected="true">Чат</button>
+        <button role="tab" class="tab" data-tab="about" aria-selected="false">О стриме</button>
+      </nav>
+      <div class="profile">
+        <button id="profile-btn" aria-haspopup="menu" title="Учётная запись"><span id="profile-avatar">?</span></button>
+        <div id="profile-menu" role="menu" hidden>
+          <div class="pm-nick" id="pm-nick"></div>
+          <button role="menuitem" id="pm-switch">Войти как другой зритель</button>
+          <div class="pm-sep">Прежние учётки</div>
+          <div id="pm-list"></div>
+        </div>
+      </div>
+    </header>
+
+    <section id="tab-chat" class="tab-body" role="tabpanel">
+      <div id="messages"></div>
+      <div id="typing-line" hidden></div>
+      <form id="chat-form" autocomplete="off">
+        <input id="chat-input" maxlength="1000" placeholder="Отправить сообщение" disabled>
+        <button id="chat-send" type="submit" disabled aria-label="Отправить">➤</button>
+      </form>
+    </section>
+
+    <section id="tab-about" class="tab-body" role="tabpanel" hidden>
+      <div id="about"></div>
+    </section>
+  </aside>
+
+  <div id="login" class="modal" hidden>
+    <form id="login-form" class="modal-box">
+      <h2>Заходи на стрим</h2>
+      <p>Как тебя зовут в чате?</p>
+      <input id="login-nick" maxlength="32" placeholder="Ник" required>
+      <button type="submit">Войти</button>
+      <div id="login-list"></div>
+    </form>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/pixi.js@8.6.6/dist/pixi.min.js"></script>
+  <script src="scene.js"></script>
+  <script src="app.js"></script>
+</body>
 </html>
