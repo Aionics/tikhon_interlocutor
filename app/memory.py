@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 
 EMBED_DIM = 384
 MIN_RECALL_CHARS = 12          # короткие «ага», «да» не индексируем
-MAX_RECALL_DISTANCE = 0.62     # L2 по нормированным векторам e5; несвязанное обычно 0.63–0.75
+MAX_RECALL_DISTANCE = 0.58     # L2 по нормированным векторам e5: похожее 0.45–0.53, несвязанное 0.63–0.75
 RECALL_GAP = 0.03              # берём только найденное не дальше лучшего на столько
 
 
@@ -104,7 +104,7 @@ class Memory:
         mine = {r["id"] for r in self.db.open_topics(viewer_id)}
         for tid in topic_ids:
             if tid in mine:
-                self.db.close_topic(tid)
+                self.db.close_topic(tid, viewer_id)
 
     def delete_fact(self, viewer_id: int, fact_id: int) -> bool:
         return self.db.delete_fact(viewer_id, fact_id)

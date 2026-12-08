@@ -333,9 +333,13 @@ class Database:
             "SELECT * FROM open_topics WHERE viewer_id = ? AND closed_at IS NULL ORDER BY id", (viewer_id,)
         )
 
-    def close_topic(self, topic_id: int) -> None:
+    def close_topic(self, topic_id: int, viewer_id: int | None = None) -> None:
         with self.tx() as c:
-            c.execute("UPDATE open_topics SET closed_at = ? WHERE id = ?", (now(), topic_id))
+            if viewer_id is None:
+                c.execute("UPDATE open_topics SET closed_at = ? WHERE id = ?", (now(), topic_id))
+            else:
+                c.execute("UPDATE open_topics SET closed_at = ? WHERE id = ? AND viewer_id = ?",
+                          (now(), topic_id, viewer_id))
 
     # --- адаптация ------------------------------------------------------
     def get_adaptation(self, viewer_id: int) -> dict[str, Any] | None:
