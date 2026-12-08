@@ -87,7 +87,7 @@ def choose_topic(params: dict, rng: random.Random, *, now: float,
     kind = rng.choices(keys, weights=[probs[k] for k in keys])[0] if len(keys) > 1 else keys[0]
 
     if kind == "game":
-        return Topic("game", "game_comment", f"Сейчас в игре ты {game_activity(now)}.")
+        return Topic("game", "game_comment", f"сейчас в игре ты {game_activity(now)}.")
     if kind == "life":
         return Topic("life", "initiative", f"расскажи про недавнее из своей жизни: {rng.choice(life_lines)}")
     if kind == "news":
