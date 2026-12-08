@@ -335,11 +335,14 @@ class Tikhon:
             v = a.get(key)
             if isinstance(v, str):
                 v = [v]
+            if isinstance(v, dict):          # {"имя": "Маша", "кот": "Пряник"}
+                v = [v]
             out = []
             for item in v if isinstance(v, list) else []:
-                if isinstance(item, dict):   # модель иногда отдаёт [{"fact": "..."}]
-                    item = next((x for x in item.values() if isinstance(x, str)), None)
-                if isinstance(item, str) and item.strip():
+                if isinstance(item, dict):   # [{"fact": "..."}] или {"имя": "Маша", ...}
+                    vals = [(k, x) for k, x in item.items() if isinstance(x, str) and x.strip()]
+                    out += [x.strip() if len(vals) == 1 else f"{k}: {x.strip()}" for k, x in vals]
+                elif isinstance(item, str) and item.strip():
                     out.append(item.strip())
             return out
 
