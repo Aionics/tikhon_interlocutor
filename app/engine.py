@@ -183,7 +183,7 @@ class Tikhon:
                     text = ev["text"]
                 else:
                     yield ev
-        except LLMError as exc:
+        except Exception as exc:  # LLMError и всё неожиданное: зритель видит «лаг», сообщение помечено
             log.warning("model failed: %s", exc)
             yield from self._fail(viewer_id, failed_message_id)
             return
@@ -210,6 +210,7 @@ class Tikhon:
             prev = self.db.last_visit(viewer_id)
             visit_id = self.db.start_visit(viewer_id)
             self.visits[viewer_id] = visit_id
+            self.last_activity[viewer_id] = self.clock.now()
             self.db.touch_viewer(viewer_id, self.clock.now())
             self.memory.summarize_previous_visit(viewer_id, visit_id, self._summarize)
             self.stories.advance()
@@ -240,7 +241,10 @@ class Tikhon:
             if analysis is None and explicit_signals(None, text):
                 analysis = {}   # анализ упал, но явную просьбу видно и без модели
             if analysis is not None:
-                self._apply_analysis(viewer_id, mid, analysis, text)    # шаг 3
+                try:
+                    self._apply_analysis(viewer_id, mid, analysis, text)  # шаг 3
+                except Exception as exc:  # кривой ответ анализа не должен ронять ответ
+                    log.warning("applying analysis failed: %s", exc)
                 if analysis.get("asks_news"):
                     items = self._available_news(viewer_id)
                     news_item = items[0] if items else None
@@ -267,7 +271,9 @@ class Tikhon:
         params = dict(self.adaptation.get(viewer_id))
         if pose(self.mood.current()) == "sleepy":
             params["silence_p"] = params["silence_p"] * 0.6        # сонный реже заговаривает
-        silent_for = now - self.last_activity.get(viewer_id, now)
+        if viewer_id not in self.last_activity:      # после перезапуска сервера отсчёт с этого момента
+            self.last_activity[viewer_id] = now
+        silent_for = now - self.last_activity[viewer_id]
         if not force and silent_for < MAX_SILENCE_SECONDS and not should_speak(params, self.rng):
             return None
         return self._idle_speak(viewer_id)
@@ -325,7 +331,7 @@ class Tikhon:
             self.memory.close_topics(viewer_id, [i for i in ids if isinstance(i, int)])
 
         tone = a.get("tone")
-        if tone in TONES:
+        if isinstance(tone, str) and tone in TONES:
             self.mood.apply_signal(TONES[tone], viewer_id)
 
         signals: list[tuple[str, bool]] = []

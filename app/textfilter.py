@@ -14,20 +14,55 @@ from typing import Iterable, Iterator
 
 MAX_SENTENCES = {"short": 1, "medium": 3, "long": 5}
 
-_PAREN = re.compile(r"\s*\([^()]{0,120}\)")
-_STARS = re.compile(r"\s*\*[^*]{1,120}\*")
-_URL = re.compile(r"(https?://\S+|www\.\S+)", re.I)
+_PAREN = re.compile(r"\s*(\([^()]{0,160}\)|\[[^\[\]]{0,160}\])")
+_STARS = re.compile(r"\s*(\*[^*]{1,120}\*|(?<!\w)_[^_]{1,120}_(?!\w))")
+_MDLINK = re.compile(r"\[([^\]]{1,80})\]\([^)]*\)")
+_URL = re.compile(r"(https?://\S+|www\.\S+|\b[\w-]+\.(ru|рф|com|org|net|me|io|su|info|tv)\b(/[^\s,;!?)]*)?)", re.I)
 _SPEAKER = re.compile(r"^\s*(тихон|tikhon)\s*:\s*", re.I)
-_GREETING = re.compile(r"^\s*(ну\s*,?\s*)?(здравствуй(те)?|привет(ствую)?|здорово|добр(ый|ое|ой)\s+(день|вечер|утро|ночи))"
+_GREETING = re.compile(r"^\s*(ну\s*,?\s*)?(здравствуй(те)?|привет(ствую)?|добр(ый|ое|ой)\s+(день|вечер|утро|ночи))"
                        r"(\s*,?\s*(голубчик|милок|дружок|друг))?\s*[,!.…]*\s*", re.I)
-_SENT_END = re.compile(r"(?<=[.!?…])[»\")]*\s+")
+_BOUNDARY = re.compile(r"[.!?…]+[»\"')\]]*\s+")
+ABBREV = {"т.е", "т.д", "т.п", "т.к", "т.н", "напр", "ул", "д", "г", "гг", "им", "др", "пр", "см", "стр",
+          "руб", "коп", "тыс", "млн", "млрд", "ок", "проф", "акад", "св", "кв", "пос", "обл", "р", "мин", "сек"}
+
+
+def _is_boundary(text: str, m: re.Match) -> bool:
+    """Конец предложения, если дальше заглавная/цифра/кавычка и перед точкой не сокращение."""
+    nxt = text[m.end():m.end() + 1]
+    if not nxt:          # что дальше, ещё не пришло: решим, когда придёт
+        return False
+    punct = m.group(0).strip()
+    if not (nxt.isupper() or nxt.isdigit() or nxt in "«\"—–-("):
+        return False
+    if punct.startswith(".") and not punct.startswith("..."):
+        word = re.search(r"([\w.]+)$", text[:m.start()])
+        w = (word.group(1) if word else "").lower()
+        if w in ABBREV or (len(w) == 1 and w.isalpha()) or re.fullmatch(r"\d+", w) and len(w) <= 2 and nxt.isdigit():
+            return False
+    return True
+
+
+def _split(text: str) -> tuple[list[str], str]:
+    """Целые предложения и хвост, который ещё может дописаться."""
+    out, start = [], 0
+    for m in _BOUNDARY.finditer(text):
+        if _is_boundary(text, m):
+            out.append(text[start:m.end()].strip())
+            start = m.end()
+    return out, text[start:]
 
 
 def clean_sentence(s: str, *, strip_greeting: bool = False) -> str:
     s = _SPEAKER.sub("", s)
-    s = _PAREN.sub("", s)
+    s = _MDLINK.sub(r"\1", s)
+    for _ in range(4):           # вложенные скобки снимаем по слоям
+        new = _PAREN.sub("", s)
+        if new == s:
+            break
+        s = new
     s = _STARS.sub("", s)
     s = _URL.sub("", s)
+    s = re.sub(r"\s+([,.!?…:;])", r"\1", s)
     s = s.replace("**", "").replace("#", "")
     if strip_greeting:
         s = _GREETING.sub("", s)
@@ -39,7 +74,8 @@ def clean_sentence(s: str, *, strip_greeting: bool = False) -> str:
 
 
 def split_sentences(text: str) -> list[str]:
-    return [p.strip() for p in _SENT_END.split(text.strip()) if p.strip()]
+    done, tail = _split(text.strip() + " ")
+    return [p for p in done + [tail.strip()] if p]
 
 
 def clean_text(text: str, length: str = "medium", strip_greeting: bool = False) -> str:
@@ -65,10 +101,8 @@ def stream_sentences(chunks: Iterable[str], length: str = "medium",
 
     for chunk in chunks:
         buf += chunk
-        parts = _SENT_END.split(buf)
-        if len(parts) < 2:
-            continue
-        *done, buf = parts
+        done, buf = _split(buf)
+        # граница на самом конце буфера ещё не ясна (может прийти «т.е.» или строчная буква)
         for raw in done:
             if emitted >= limit:
                 return

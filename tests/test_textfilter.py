@@ -36,3 +36,15 @@ def test_streaming_matches_full_and_stops_early():
 
 def test_only_directions_gives_empty():
     assert clean_text("(молчит) *кивает*", "medium") == ""
+
+
+def test_adversarial_from_validation():
+    assert clean_text("Т.е. так. Да.", "short") == "Т.е. так."
+    assert clean_text("Это, т.е. сарай. Крыша кривая. Зато своя.", "medium") == "Это, т.е. сарай. Крыша кривая. Зато своя."
+    assert clean_text("Ул. Ленина, д. 5. Там живу. Хорошо.", "short") == "Ул. Ленина, д. 5."
+    assert clean_text("Ну... не знаю. Может, да.", "short") == "Ну... не знаю."
+    assert clean_text("«Стой.» И пошёл.", "long") == "«Стой.» И пошёл."
+    assert clean_text("Привет (вздыхает (громко)) мир.", "long") == "Привет мир."
+    assert clean_text("Ну [вздыхает] ладно _тихо_ всё.", "long") == "Ну ладно всё."
+    assert clean_text("Здорово, что ты пришёл.", "long", strip_greeting=True) == "Здорово, что ты пришёл."
+    assert clean_text("Глянь на evil.com/path и t.me/chan, там [тут](https://x.ru).", "long") == "Глянь на и, там тут."

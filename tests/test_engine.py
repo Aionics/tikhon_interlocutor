@@ -194,3 +194,16 @@ def test_explicit_fallback_when_analysis_fails(tmp_path):
     db, llm, t, vid = make(tmp_path, fail_analysis=True)
     run(t.reply(vid, "давай покороче"))
     assert any(r["signal"] == "shorter" for r in db.adaptation_log(vid))
+
+
+def test_bad_analysis_types_and_unexpected_errors(tmp_path):
+    db, llm, t, vid = make(tmp_path, analysis={"tone": ["a"], "facts": "x", "signals": [5, None], "advice": "y"})
+    assert run(t.reply(vid, "привет"))[-1]["type"] == "done"
+
+    class Boom(FakeLLM):
+        def stream(self, *a, **k):
+            raise ValueError("unexpected")
+    db2, _, t2, vid2 = make(tmp_path / "b")
+    t2.llm = Boom()
+    ev = run(t2.reply(vid2, "ау"))
+    assert ev[-1]["type"] == "error" and db2.recent_messages(vid2, 5)[0]["status"] == "undelivered"
