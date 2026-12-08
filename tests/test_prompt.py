@@ -48,3 +48,9 @@ def test_empty_sections_omitted():
 def test_length_settings():
     assert length_settings("short")[1] < length_settings("medium")[1] < length_settings("long")[1]
     assert length_settings("unknown") == length_settings("medium")
+
+
+def test_canon_guards_from_validation():
+    samples = CANON.split("Примеры твоей речи:")[1]
+    assert "здравствуй" not in samples.lower()
+    assert "ремарок" in CANON and "играешь ты" in CANON
