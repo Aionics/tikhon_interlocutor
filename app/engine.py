@@ -264,7 +264,10 @@ class Tikhon:
             except Exception as exc:
                 log.warning("recall failed: %s", exc)
             params = self.adaptation.get(viewer_id)
-            ctx = self._context(viewer_id, "reply", sample_length(params, self.rng), viewer_message=text,
+            length = sample_length(params, self.rng)
+            if news_item is not None and length == "short":
+                length = "medium"       # новость в одно предложение не перескажешь
+            ctx = self._context(viewer_id, "reply", length, viewer_message=text,
                                 recalled=recalled, news=news_item, history=self._history(viewer_id, exclude_id=mid))
             if (news_item is None and analysis is not None and analysis.get("asks_news") is True
                     and NEWS_RE.search(text) and self.news is not None):
