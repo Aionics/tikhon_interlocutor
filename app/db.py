@@ -145,6 +145,7 @@ class Database:
         if isinstance(self.path, Path):
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._sp = 0
         self.conn = sqlite3.connect(str(self.path), check_same_thread=False, isolation_level=None)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
@@ -171,13 +172,30 @@ class Database:
             self.conn.executescript(SCHEMA)
             if self.vec_enabled:
                 self.conn.execute(
-                    f"CREATE VIRTUAL TABLE IF NOT EXISTS message_vectors USING vec0(embedding float[{EMBED_DIM}])"
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS message_vectors USING vec0("
+                    f"viewer_id integer partition key, embedding float[{EMBED_DIM}])"
                 )
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
-        """Транзакция: всё внутри либо записано, либо откатано."""
+        """Транзакция: всё внутри либо записано, либо откатано.
+
+        Вложенный вызов внутри открытой транзакции становится SAVEPOINT.
+        """
         with self._lock:
+            if self.conn.in_transaction:
+                self._sp += 1
+                name = f"sp{self._sp}"
+                self.conn.execute(f"SAVEPOINT {name}")
+                try:
+                    yield self.conn
+                except BaseException:
+                    self.conn.execute(f"ROLLBACK TO {name}")
+                    self.conn.execute(f"RELEASE {name}")
+                    raise
+                else:
+                    self.conn.execute(f"RELEASE {name}")
+                return
             self.conn.execute("BEGIN IMMEDIATE")
             try:
                 yield self.conn
@@ -432,21 +450,25 @@ class Database:
         import sqlite_vec
 
         with self.tx() as c:
-            c.execute("INSERT OR REPLACE INTO message_vectors(rowid, embedding) VALUES (?, ?)",
-                      (message_id, sqlite_vec.serialize_float32(vector)))
+            row = c.execute("SELECT viewer_id FROM messages WHERE id = ?", (message_id,)).fetchone()
+            if row is None:
+                return
+            c.execute("DELETE FROM message_vectors WHERE rowid = ?", (message_id,))
+            c.execute("INSERT INTO message_vectors(rowid, viewer_id, embedding) VALUES (?, ?, ?)",
+                      (message_id, row["viewer_id"], sqlite_vec.serialize_float32(vector)))
 
     def search_vectors(self, viewer_id: int, vector: list[float], k: int = 4,
                        exclude_ids: set[int] | None = None) -> list[sqlite3.Row]:
-        """Ближайшие сообщения этого зрителя. Фильтр по зрителю после KNN, поэтому берём с запасом."""
+        """Ближайшие сообщения этого зрителя (KNN внутри раздела viewer_id)."""
         if not self.vec_enabled:
             return []
         import sqlite_vec
 
+        exclude_ids = exclude_ids or set()
         rows = self.query(
             "SELECT m.*, v.distance FROM (SELECT rowid, distance FROM message_vectors"
-            " WHERE embedding MATCH ? ORDER BY distance LIMIT ?) v JOIN messages m ON m.id = v.rowid"
-            " WHERE m.viewer_id = ? ORDER BY v.distance",
-            (sqlite_vec.serialize_float32(vector), k * 8, viewer_id),
+            " WHERE embedding MATCH ? AND k = ? AND viewer_id = ?) v JOIN messages m ON m.id = v.rowid"
+            " ORDER BY v.distance",
+            (sqlite_vec.serialize_float32(vector), k + len(exclude_ids), viewer_id),
         )
-        exclude_ids = exclude_ids or set()
         return [r for r in rows if r["id"] not in exclude_ids][:k]

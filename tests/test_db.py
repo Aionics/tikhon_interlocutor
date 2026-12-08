@@ -101,3 +101,60 @@ def test_vectors(db):
     res = db.search_vectors(a, base, k=2)
     assert [r["id"] for r in res][0] == m1  # чужое сообщение не попадает
     assert m3 not in [r["id"] for r in res]
+
+
+def test_vectors_not_starved_by_other_viewers(db):
+    if not db.vec_enabled:
+        pytest.skip("sqlite-vec недоступен")
+    rnd = random.Random(2)
+    base = [rnd.random() for _ in range(EMBED_DIM)]
+    a = db.create_viewer("a")
+    b = db.create_viewer("b")
+    for i in range(40):  # у чужого зрителя много очень близких векторов
+        m = db.add_message(b, "viewer", f"чужое {i}")
+        db.add_vector(m, [x + 0.0001 * i for x in base])
+    mine = []
+    for i in range(3):
+        m = db.add_message(a, "viewer", f"моё {i}")
+        db.add_vector(m, [x + 0.05 * (i + 1) for x in base])
+        mine.append(m)
+    res = db.search_vectors(a, base, k=3)
+    assert [r["id"] for r in res] == mine
+    assert len(db.search_vectors(a, base, k=3, exclude_ids={mine[0]})) == 2
+
+
+def test_nested_tx_is_savepoint(db):
+    v = db.create_viewer("v")
+    with db.tx():
+        db.add_fact(v, "внешний", None)
+        with pytest.raises(ValueError):
+            with db.tx() as c:
+                c.execute("INSERT INTO facts(viewer_id, text, created_at) VALUES (?, 'внутренний', 0)", (v,))
+                raise ValueError
+    assert [f["text"] for f in db.facts(v)] == ["внешний"]
+
+
+def test_vec_disabled_fallback(tmp_path, monkeypatch):
+    import sqlite_vec
+
+    def boom(conn):
+        raise RuntimeError("нет расширения")
+
+    monkeypatch.setattr(sqlite_vec, "load", boom)
+    d = Database(tmp_path / "novec.db")
+    assert d.vec_enabled is False
+    v = d.create_viewer("v")
+    m = d.add_message(v, "viewer", "x")
+    d.add_vector(m, [0.0] * EMBED_DIM)
+    assert d.search_vectors(v, [0.0] * EMBED_DIM) == []
+    d.close()
+
+
+def test_visits(db):
+    v = db.create_viewer("v")
+    first = db.start_visit(v)
+    db.set_visit_summary(first, "говорили про кота")
+    second = db.start_visit(v)
+    assert db.last_visit(v)["id"] == second
+    assert db.last_visit(v, before_id=second)["id"] == first
+    assert db.visit_summaries(v)[0]["summary"] == "говорили про кота"
