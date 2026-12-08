@@ -33,7 +33,10 @@ M24_ALLOWED = {
     "город", "транспорт", "культура", "общество", "образование", "экология",
     "наука", "животные", "медицина", "технологии", "спорт", "погода", "досуг",
 }
-MOSCOW_RE = re.compile(r"москв|москвич|столиц|подмосков|метро|мэр|собянин|кузьмин|мцд|парк", re.I)
+MOSCOW_RE = re.compile(
+    r"москв|московск|столиц|подмосков|метро|мэр|мэра|собянин|кузьмин|мцд|мцк|парк(е|а|ах|ов|и|ом)?",
+    re.I)
+RETRY_AFTER_FAILURE_SECONDS = 5 * 60
 FOREIGN_PREFIX_RE = re.compile(r"^[A-Za-z][\w .&'-]{1,30}:\s")   # «Daily Mail: ...», «TMZ: ...»
 
 
@@ -70,7 +73,7 @@ def parse_feed(xml_text: str, source: str) -> list[dict]:
 def is_moscow_peaceful(item: dict) -> bool:
     """Фильтр m24: только московское и не политика/происшествия/светское."""
     if item["source"] == "mos.ru":
-        return True
+        return "/news/" in item["link"]   # афиша и билеты — не новости
     if item.get("category") not in M24_ALLOWED:
         return False
     if FOREIGN_PREFIX_RE.match(item["title"]):
@@ -87,7 +90,7 @@ class NewsService:
     def __init__(self, db: Database, refresh_minutes: int = 45, enabled: bool = True,
                  http: httpx.Client | None = None):
         self.db = db
-        self.refresh_seconds = refresh_minutes * 60
+        self.refresh_seconds = max(30, min(60, refresh_minutes)) * 60   # DESIGN: раз в 30–60 мин
         self.enabled = enabled
         self.http = http
         self.last_error: str | None = None
@@ -117,7 +120,10 @@ class NewsService:
         self.last_error = "; ".join(errors) or None
         if not self.db.latest_news(1):
             self.db.upsert_news(load_sample(), is_sample=True)
-        self.db.set_world("news_fetched_at", repr(time.time()))
+        stamp = time.time()
+        if errors and len(errors) == len(FEEDS):  # всё упало: попробуем снова скоро
+            stamp -= max(0, self.refresh_seconds - RETRY_AFTER_FAILURE_SECONDS)
+        self.db.set_world("news_fetched_at", repr(stamp))
         return added
 
     def available(self, viewer_id: int | None = None, limit: int = 5) -> list[dict]:

@@ -81,3 +81,22 @@ def test_live_feeds(tmp_path):
         r = httpx.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=20, follow_redirects=True)
         items = parse_feed(r.text, source)
         assert items, source
+
+
+def test_filter_regex_details():
+    def m24(title, cat="спорт"):
+        return {"source": "m24.ru", "title": title, "summary": "", "category": cat, "link": "https://x"}
+    assert is_moscow_peaceful(m24("Хоккеист вернулся в московский «Спартак»"))
+    assert not is_moscow_peaceful(m24("Подорожали парковочные места в Казани", "общество"))
+    assert not is_moscow_peaceful({"source": "mos.ru", "title": "Билет на выставку", "link": "https://www.mos.ru/afisha/event/1/"})
+
+
+def test_retry_soon_after_total_failure(tmp_path, monkeypatch):
+    import app.news as news
+    db = Database(str(tmp_path / "t.db"))
+    ns = NewsService(db, refresh_minutes=45, http=client(ok=False))
+    ns.refresh(force=True)
+    t0 = __import__("time").time()
+    monkeypatch.setattr(news.time, "time", lambda: t0 + 6 * 60)
+    ns.http = client()
+    assert ns.refresh() == 4
