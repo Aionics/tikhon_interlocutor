@@ -226,3 +226,11 @@ def test_topic_signal_needs_request_wording(tmp_path):
     llm.analysis = {"signals": ["more_topic:game"]}
     run(t.reply(vid, "давай больше про игру"))
     assert any(r["signal"] == "more_topic:game" for r in db.adaptation_log(vid))
+
+
+def test_style_signal_not_taken_from_history(tmp_path):
+    db, llm, t, vid = make(tmp_path, analysis={"signals": ["shorter"]})
+    run(t.reply(vid, "Что сейчас строишь в игре?"))
+    assert db.adaptation_log(vid) == []
+    run(t.reply(vid, "отвечай покороче"))
+    assert db.adaptation_log(vid)

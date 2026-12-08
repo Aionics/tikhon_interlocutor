@@ -68,6 +68,7 @@ signals, asks_news и tone определяй только по новому с�
 - advice: если зритель советует Тихону, как поступить в одной из ситуаций ниже, {"plot_id": "...", "option": "..."}; иначе null."""
 
 
+STYLE_RE = re.compile(r"корот|короч|кратк|покороч|подробн|длинн|прощ|прост|словеч|старин|реже|чаще|молч|больше|меньше|не надо|хватит|давай|хочу|можешь|пожалуйста|не говори|не рассказывай", re.I)
 REQUEST_RE = re.compile(r"больше|меньше|не надо|хватит|давай|хочу|не хочу|чаще|реже|поменьше|побольше|не говори|не рассказывай", re.I)
 NEWS_RE = re.compile(r"новост|что нового|что слышно|в городе|в москве|по москве|слышал", re.I)
 
@@ -360,6 +361,8 @@ class Tikhon:
                 self.mood.apply_signal("viewer_asked_less_grumble", viewer_id)
             elif s.startswith(("more_topic", "less_topic")) and not REQUEST_RE.search(text):
                 continue    # вопрос «что строишь в игре?» не просьба говорить об игре больше
+            elif not STYLE_RE.search(text):
+                continue    # модель тянет просьбу из истории; в новом сообщении её нет
             elif s in KNOWN_SIGNALS and not s.startswith(("topic_taken", "topic_ignored")):
                 signals.append((s, True))
         last_topic = self.db.get_world(f"last_topic:{viewer_id}")
