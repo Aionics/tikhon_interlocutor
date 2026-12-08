@@ -13,8 +13,10 @@
 """
 from __future__ import annotations
 
+import json
 import logging
 import random
+from datetime import datetime, timedelta
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -62,7 +64,7 @@ MINOR_POOL: list[Event] = [
     Event("Чинил хозяйке капающий кран. Справился без всяких приложений.", 0.04, 0.08),
     Event("Читал вечером Гоголя, «Старосветских помещиков». Расчувствовался.", -0.05, 0.05),
     Event("Соседи сверху опять сверлили с утра.", 0.05, -0.07),
-    Event("Нашёл в шкафу старую варежку. Чуть было не переехал в неё по привычке.", 0.0, 0.04),
+    Event("Нашёл в шкафу старую варежку. Чуть не переехал в неё по привычке.", 0.0, 0.04),
     Event("Валентина Петровна рассказывала про своих учеников, полчаса слушал.", -0.03, 0.05),
     Event("Отключали горячую воду, грел в кастрюле, как в старые времена.", 0.0, -0.04),
     Event("Барон спал у меня на коленях весь вечер, и я не смел пошевелиться.", -0.05, 0.06),
@@ -89,11 +91,11 @@ PLOTS: list[Plot] = [
         Event("Пришёл первый донат, сорок девять рублей с подписью «на молоко». Чуть не прослезился.", 0.08, 0.15),
     ]),
     Plot("lera", "Лера", [
-        Event("Лера позвали на первое собеседование, на стажировку. Боится, что её не возьмут, раз всё пишет ИИ.", 0.0, -0.04),
+        Event("Леру позвали на первое собеседование, на стажировку. Боится, что её не возьмут, раз всё пишет ИИ.", 0.0, -0.04),
         Event("Гоняли с Лерой вопросы для собеседования. Я ничего не понимаю, но делал серьёзное лицо.", 0.03, 0.04),
         Fork("Лера сомневается, идти ли вообще. Отговорить её от волнения или подтолкнуть?", {
             "push": (Event("Сказал Лере: иди, не робей, хуже не будет. Пошла.", 0.04, 0.05), 0.4),
-            "calm": (Event("Сказал Лере, что мир не рухнет, если не пойдёт. Она подумала и всё-таки пошла, но позже.", 0.0, 0.02), -0.2),
+            "calm": (Event("Сказал Лере, что мир не рухнет, даже если не возьмут. Она успокоилась и пошла.", 0.0, 0.02), -0.2),
         }),
         Event("Лера сходила на собеседование. Говорит, спрашивали, как она проверяет код за нейросетью.", 0.0, 0.03),
         Event("Леру взяли на стажировку! Отпраздновали чаем с пирогом Валентины Петровны.", 0.06, 0.12),
@@ -135,7 +137,6 @@ class Stories:
         row = self.db.get_plot(plot_id)
         if row is None:
             return 0, {}
-        import json
         return row["stage"], json.loads(row["outcome"] or "{}")
 
     def is_done(self, plot_id: str) -> bool:
@@ -197,15 +198,34 @@ class Stories:
         events.sort(key=lambda e: e.happened_at)
         return events
 
+    def _awake_segments(self, start: float, end: float) -> list[tuple[float, float]]:
+        """Куски промежутка, когда Тихон не спит (вне NIGHT_HOURS по Москве)."""
+        segs = []
+        t = start
+        while t < end:
+            dt = datetime.fromtimestamp(t, MSK)
+            nxt = min(end, (dt.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)).timestamp())
+            if dt.hour not in NIGHT_HOURS:
+                if segs and abs(segs[-1][1] - t) < 1e-6:
+                    segs[-1] = (segs[-1][0], nxt)
+                else:
+                    segs.append((t, nxt))
+            t = nxt
+        return segs
+
     def _awake_times(self, start: float, end: float, n: int) -> list[float]:
+        segs = self._awake_segments(start, end)
+        total = sum(b - a for a, b in segs)
+        if total <= 0 or n <= 0:
+            return []
         out = []
-        for _ in range(n * 10):
-            if len(out) >= n:
-                break
-            ts = self.rng.uniform(start, end)
-            from datetime import datetime
-            if datetime.fromtimestamp(ts, MSK).hour not in NIGHT_HOURS:
-                out.append(ts)
+        for _ in range(n):
+            x = self.rng.uniform(0, total)
+            for a, b in segs:
+                if x <= b - a:
+                    out.append(a + x)
+                    break
+                x -= b - a
         return out
 
     def _pick_minor(self) -> Event | None:
@@ -223,11 +243,13 @@ class Stories:
         if isinstance(node, Fork):
             key = self._choose(plot.id, node)
             outcome[str(stage)] = key
+            self.db.set_world(f"advice:{plot.id}", "")  # совет использован
             ev = node.options[key][0]
         else:
             ev = node
-        times = self._awake_times(start, end, 1) or [end]
-        import json
+        times = self._awake_times(start, end, 1)
+        if not times:  # весь промежуток Тихон спал: шаг сюжета подождёт
+            return None
         h = self._record("plot", ev, times[0], plot.id, stage)
         self.db.save_plot(plot.id, stage + 1, json.dumps(outcome, ensure_ascii=False))
         return h

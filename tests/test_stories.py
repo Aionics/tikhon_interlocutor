@@ -111,3 +111,19 @@ def test_prompt_helpers(tmp_path):
     assert lines and all("назад:" in l for l in lines)
     assert len(st.plots_summary()) == 3
     assert {f["plot_id"] for f in st.pending_forks()} == {"channel", "lera", "old_flat"}
+
+
+def test_night_gap_has_no_events_even_for_plots(tmp_path):
+    night = datetime(2026, 12, 9, 1, 0, tzinfo=MSK).timestamp()
+    db, clock, mood, st = make(tmp_path, ts=night)
+    st.advance()
+    db.set_world("last_plot_step", repr(night - 10 * 3600))
+    clock.advance(5.9 * 3600)  # 1:00 -> 6:54
+    assert st.advance() == []
+    clock.advance(3 * 3600)    # до 9:54: теперь шаг сюжета днём
+    ev = st.advance()
+    assert any(e.kind == "plot" for e in ev)
+    for seed in range(30):
+        st.rng = random.Random(seed)
+        for e in ev:
+            assert datetime.fromtimestamp(e.happened_at, MSK).hour not in range(1, 7)
