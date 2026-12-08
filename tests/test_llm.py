@@ -111,3 +111,16 @@ def test_stream_error_raises_llmerror():
     c = LLMClient(_settings(), http_client=httpx.Client(transport=httpx.MockTransport(handler)), retries=1, backoff=0)
     with pytest.raises(LLMError):
         list(c.stream([{"role": "user", "content": "hi"}]))
+
+
+def test_no_retry_on_auth_error():
+    calls = {"n": 0}
+
+    def handler(req):
+        calls["n"] += 1
+        return httpx.Response(401, json={"error": "bad key"})
+
+    c = LLMClient(_settings(), http_client=httpx.Client(transport=httpx.MockTransport(handler)), retries=2, backoff=0)
+    with pytest.raises(LLMError):
+        c.chat([{"role": "user", "content": "hi"}])
+    assert calls["n"] == 1

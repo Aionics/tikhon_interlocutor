@@ -23,6 +23,11 @@ class LLMError(RuntimeError):
     """Модель недоступна или вернула ошибку после всех повторов."""
 
 
+# Ошибки, которые повтором не исправить (неверный ключ, плохой запрос).
+_NO_RETRY = (openai.AuthenticationError, openai.PermissionDeniedError, openai.BadRequestError,
+             openai.NotFoundError)
+
+
 class LLMClient:
     def __init__(self, settings: Settings, http_client: httpx.Client | None = None,
                  retries: int = 2, backoff: float = 1.5):
@@ -65,6 +70,8 @@ class LLMClient:
             except Exception as e:  # сеть, таймаут, 5xx, 401 ...
                 last = e
                 log.warning("Модель не ответила (попытка %d): %s", attempt + 1, e)
+                if isinstance(e, _NO_RETRY):
+                    break
                 if attempt < self.retries:
                     self._sleep(attempt)
         raise LLMError(f"Модель недоступна: {last}") from last
@@ -91,6 +98,8 @@ class LLMClient:
                 log.warning("Стрим модели оборвался (попытка %d): %s", attempt + 1, e)
                 if got_any:  # часть ответа уже ушла зрителю — повтор дал бы дубль
                     raise LLMError(f"Ответ модели оборвался: {e}") from e
+                if isinstance(e, _NO_RETRY):
+                    break
                 if attempt < self.retries:
                     self._sleep(attempt)
         raise LLMError(f"Модель недоступна: {last}") from last
