@@ -71,3 +71,10 @@ def test_pose_and_describe():
     assert pose(Mood(0.1, 0.1, 0)) == "normal"
     assert "ворчишь" in describe(Mood(0.0, -0.6, 0))
     assert "сонный" in describe(Mood(-0.7, 0.0, 0))
+
+
+def test_energy_base_is_smooth():
+    from app.mood import energy_base
+    vals = [energy_base(h / 60) for h in range(24 * 60 + 1)]
+    assert max(abs(a - b) for a, b in zip(vals, vals[1:])) < 0.01
+    assert energy_base(3.5) < -0.5 and energy_base(13) > 0.25
