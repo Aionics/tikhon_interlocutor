@@ -80,3 +80,19 @@ def test_sample_length_and_notes(db):
     notes = " ".join(style_notes(p))
     assert "проще" in notes and "новости" in notes and "короткие" in notes
     assert style_notes(DEFAULTS) == []
+
+
+def test_probabilities_normalized_and_reset_always_logged(tmp_path):
+    from app.adaptation import probabilities
+    db = Database(str(tmp_path / "t.db"))
+    vid = db.create_viewer("a")
+    ad = Adaptation(db)
+    for _ in range(20):
+        ad.apply(vid, [("more_topic:news", True), ("longer", True)])
+    p = ad.get(vid)
+    for g in ("length", "topics"):
+        pr = probabilities(p, g)
+        assert abs(sum(pr.values()) - 1) < 1e-9 and min(pr.values()) >= 0
+    vid2 = db.create_viewer("b")
+    ad.reset(vid2)
+    assert any(r["signal"] == "reset" for r in db.adaptation_log(vid2))

@@ -145,8 +145,19 @@ class Adaptation:
             if _get(old, path) != _get(params, path):
                 entries.append(dict(signal="reset", param=path, old=_get(old, path), new=_get(params, path),
                                     explicit=True))
+        if not entries:  # нажатие сброса видно в журнале, даже если менять нечего
+            entries.append(dict(signal="reset", param="*", old=0.0, new=0.0, explicit=True))
         self.db.save_adaptation(viewer_id, params, entries)
         return params
+
+
+def probabilities(params: dict, group: str) -> dict[str, float]:
+    """Веса группы (length/topics) хранятся как веса; здесь — нормированные вероятности."""
+    w = {k: max(0.0, v) for k, v in params[group].items()}
+    total = sum(w.values())
+    if total <= 0:
+        return {k: 1.0 / len(w) for k in w}
+    return {k: v / total for k, v in w.items()}
 
 
 def sample_length(params: dict, rng: random.Random | None = None) -> str:
@@ -168,7 +179,7 @@ def style_notes(params: dict) -> list[str]:
     elif params["old_words"] > d["old_words"] + 0.1:
         notes.append("Зрителю нравятся твои старинные словечки, можно их чуть больше.")
     for t in TOPICS:
-        if params["topics"][t] <= 0.02:
+        if params["topics"][t] <= max(0.02, BOUNDS[f"topics.{t}"][0]) and t != "game":
             notes.append(f"Не заводи разговор про {TOPIC_NAMES[t]}: зритель просил. Если он сам спросит — отвечай.")
     if params["length"]["short"] > d["length"]["short"] + 0.15:
         notes.append("Зритель любит короткие ответы.")
