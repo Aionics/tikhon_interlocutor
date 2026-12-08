@@ -9,6 +9,8 @@
   const state = {
     viewer: null,
     busy: false,        // идёт генерация: броски при молчании на паузе
+    gen: 0,             // поколение: при смене зрителя старые потоки игнорируются
+    prevViewer: null,
     rollTimer: null,
     subTimer: null,
   };
@@ -57,7 +59,8 @@
 
   function newsCard(n) {
     const a = el("a", "news-card");
-    a.href = n.link; a.target = "_blank"; a.rel = "noopener noreferrer";
+    a.href = /^https?:\/\//i.test(n.link) ? n.link : "#";
+    a.target = "_blank"; a.rel = "noopener noreferrer";
     a.append(el("div", "src", `${n.source}${n.published_at ? " · " + fmtDate(n.published_at) : ""}`));
     a.append(el("div", "ttl", n.title));
     if (n.sample) a.append(el("div", "src sample", "пример: ленты новостей недоступны"));
@@ -112,6 +115,7 @@
 
   // --- ход реплики Тихона ---------------------------------------------
   async function runTurn(path, body, viewerRow) {
+    const gen = state.gen;
     state.busy = true;
     let row = null, text = "";
     const ensureRow = () => {
@@ -123,6 +127,7 @@
     };
     try {
       const spoke = await stream(path, body, (ev) => {
+        if (gen !== state.gen) return;           // зритель сменился, этот поток уже не наш
         if (ev.type === "status") {
           if (ev.state === "reading") {
             if (viewerRow) { viewerRow.dataset.id = ev.message_id; setStatus(viewerRow, "ok"); }
@@ -150,6 +155,7 @@
           scrollDown();
         } else if (ev.type === "error") {
           if (row && !text) row.remove();
+          if (row) row.querySelector(".text").classList.remove("cursor");
           if (viewerRow) setStatus(viewerRow, "undelivered");
           addMessage({ role: "service", content: ev.text || "Стрим лагает…" });
           subtitle("");
@@ -157,8 +163,10 @@
       });
       return spoke;
     } catch (e) {
+      if (gen !== state.gen) return false;
       if (viewerRow) setStatus(viewerRow, "undelivered");
       if (row && !text) row.remove();
+      if (row) row.querySelector(".text").classList.remove("cursor");
       addMessage({ role: "service", content: "Нет связи со стримом. Напиши ещё раз чуть позже." });
       scene().setLag(true); $("#lag").hidden = false;
       return false;
@@ -166,7 +174,7 @@
       typingLine("");
       scene().setReading(false); scene().setTalking(false);
       setTimeout(() => { scene().setLag(false); $("#lag").hidden = true; }, 2500);
-      state.busy = false;
+      if (gen === state.gen) state.busy = false;
     }
   }
 
@@ -190,6 +198,8 @@
   }
 
   async function enter(v) {
+    state.gen += 1;
+    state.busy = false;
     state.viewer = v;
     localStorage.setItem("viewer_id", v.id);
     $("#login").hidden = true;
@@ -206,6 +216,7 @@
   }
 
   async function showLogin() {
+    state.prevViewer = state.viewer;
     state.viewer = null;
     clearInterval(state.rollTimer);
     $("#chat-input").disabled = true; $("#chat-send").disabled = true;
@@ -221,6 +232,19 @@
     $("#login-nick").value = "";
     $("#login-nick").focus();
   }
+
+  // отмена входа: вернуться к прежнему зрителю без нового приветствия
+  function cancelLogin() {
+    if (!state.prevViewer) return;
+    state.viewer = state.prevViewer;
+    $("#login").hidden = true;
+    $("#chat-input").disabled = false; $("#chat-send").disabled = false;
+    startRolls();
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { $("#profile-menu").hidden = true; if (!$("#login").hidden) cancelLogin(); }
+  });
+  $("#login").addEventListener("click", (e) => { if (e.target.id === "login") cancelLogin(); });
 
   $("#login-form").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -254,8 +278,10 @@
     const text = input.value.trim();
     if (!text || !state.viewer) return;
     input.value = "";
-    while (state.busy) await new Promise((r) => setTimeout(r, 200));   // дождаться реплики при молчании
     const row = addMessage({ role: "viewer", content: text, status: "pending" });
+    const gen = state.gen;
+    while (state.busy) await new Promise((r) => setTimeout(r, 200));   // дождаться реплики при молчании
+    if (gen !== state.gen) return;
     await runTurn(`/api/viewers/${state.viewer.id}/messages`, { text }, row);
   });
 
