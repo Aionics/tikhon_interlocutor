@@ -207,3 +207,30 @@ def test_bad_analysis_types_and_unexpected_errors(tmp_path):
     t2.llm = Boom()
     ev = run(t2.reply(vid2, "ау"))
     assert ev[-1]["type"] == "error" and db2.recent_messages(vid2, 5)[0]["status"] == "undelivered"
+
+
+def test_analysis_guards_from_live_run(tmp_path):
+    db, llm, t, vid = make(tmp_path, analysis={"facts": [{"fact": "у зрителя есть кот Пряник"}], "asks_news": True,
+                                              "signals": ["less_grumble"]})
+    done = run(t.reply(vid, "да ты скучный какой-то"))[-1]
+    assert db.facts(vid)[0]["text"] == "у зрителя есть кот Пряник"
+    assert done["message"]["news"] is None                   # про новости не спрашивали
+    assert not any("ворч" in r["cause"] for r in db.mood_log())
+
+
+def test_topic_signal_needs_request_wording(tmp_path):
+    db, llm, t, vid = make(tmp_path, analysis={"signals": ["more_topic:game"], "asks_news": True})
+    run(t.reply(vid, "Что сейчас строишь в игре?"))
+    assert db.adaptation_log(vid) == []
+    assert "не грузятся" not in llm.calls[-1][1][-1]["content"]
+    llm.analysis = {"signals": ["more_topic:game"]}
+    run(t.reply(vid, "давай больше про игру"))
+    assert any(r["signal"] == "more_topic:game" for r in db.adaptation_log(vid))
+
+
+def test_style_signal_not_taken_from_history(tmp_path):
+    db, llm, t, vid = make(tmp_path, analysis={"signals": ["shorter"]})
+    run(t.reply(vid, "Что сейчас строишь в игре?"))
+    assert db.adaptation_log(vid) == []
+    run(t.reply(vid, "отвечай покороче"))
+    assert db.adaptation_log(vid)
