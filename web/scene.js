@@ -124,10 +124,13 @@
     root.appendChild(app.canvas);
 
     const tryLoad = async (url) => { try { return await P.Assets.load(url); } catch (_) { return null; } };
-    const bgTex = await tryLoad(IMG + "bg_room_light.jpeg");
-    const darkTex = await tryLoad(IMG + "bg_room_dark.jpeg");
+    // картинки из design/ASSETS.md подхватываются сами: png или jpeg, любого размера (растягиваются на кадр)
+    const firstOf = async (...urls) => { for (const u of urls) { const t = await tryLoad(u); if (t) return t; } return null; };
+    const bgTex = await firstOf(IMG + "bg_room_light.png", IMG + "bg_room_light.jpeg", IMG + "bg_room_light.jpg");
+    const darkTex = await firstOf(IMG + "bg_room_dark.png", IMG + "bg_room_dark.jpeg", IMG + "bg_room_dark.jpg");
     const poseTex = {};
-    for (const p of POSES) poseTex[p] = await tryLoad(`/img/tikhon_${p}.png`);
+    // позы: вырезанные PNG с прозрачностью (tools/cut_tikhon.py делает их из полных кадров)
+    for (const p of POSES) poseTex[p] = await firstOf(`/img/tikhon_${p}.png`, `${IMG}tikhon_${p}_cut.png`);
     if (!bgTex || !poseTex.normal) { root.style.background = `#000 url(${IMG}1.jpeg) center/cover no-repeat`; app.canvas.remove(); return; }
     [bgTex, darkTex, ...Object.values(poseTex)].forEach((t) => { if (t) t.source.scaleMode = "nearest"; });
 
@@ -135,8 +138,9 @@
     app.stage.addChild(world);
 
     // комната: светлая и тёмная копии, смешение по настроению
-    const bgLight = new P.Sprite(bgTex);
-    const bgDark = new P.Sprite(darkTex || bgTex);
+    const fit = (spr) => { spr.width = W; spr.height = H; return spr; };
+    const bgLight = fit(new P.Sprite(bgTex));
+    const bgDark = fit(new P.Sprite(darkTex || bgTex));
     if (!darkTex) {
       const cm = new P.ColorMatrixFilter();
       cm.brightness(0.45, false); cm.saturate(-0.35, true); cm.tint(0x6070a0, true);
@@ -172,14 +176,16 @@
     const clockGlow = new P.Graphics().roundRect(CLOCK.x - 6, CLOCK.y - 6, CLOCK.w + 12, CLOCK.h + 12, 8).fill({ color: 0xff5533, alpha: 0.08 });
     clockGlow.blendMode = "add";
     world.addChild(clockGlow, clockBox, clockText);
-    const mskTime = () => new Date().toLocaleTimeString("ru-RU", { timeZone: "Europe/Moscow", hour: "2-digit", minute: "2-digit" });
+    const mskFmt = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", hour: "2-digit", minute: "2-digit" });
+    const mskTime = () => mskFmt.format(new Date());
+    let clockAt = 0;
 
     // Тихон
     const tikhon = new P.Container();
     const pivot = { x: 470, y: 756 };          // низ кресла: дыхание от него
     tikhon.pivot.set(pivot.x, pivot.y); tikhon.position.set(pivot.x, pivot.y);
-    const bodyA = new P.Sprite(poseTex.normal);
-    const bodyB = new P.Sprite(poseTex.normal);
+    const bodyA = fit(new P.Sprite(poseTex.normal));
+    const bodyB = fit(new P.Sprite(poseTex.normal));
     bodyB.alpha = 0;
     tikhon.addChild(bodyA, bodyB);
     const poseFilter = new P.ColorMatrixFilter();
@@ -196,7 +202,7 @@
     const noiseSprite = new P.Sprite(noiseTex);
     noiseSprite.scale.set(6);
     noiseSprite.renderable = false;
-    world.addChild(noiseSprite);
+    world.addChild(noiseSprite);      // карта смещения для фильтра: в сцене, но не рисуется
     const wave = new P.DisplacementFilter({ sprite: noiseSprite, scale: 3 });
     tikhon.filters = [wave, poseFilter];
     world.addChild(tikhon);
@@ -228,7 +234,9 @@
     // зерно и «лаг» на весь кадр
     const grain = new P.NoiseFilter({ noise: 0.06, seed: Math.random() });
     const lagShift = new P.ColorMatrixFilter();
-    world.filters = [grain];
+    const calmFilters = [grain], lagFilters = [grain, lagShift];
+    world.filters = calmFilters;
+    let lagOn = false, baseX = 0;
 
     // вписать кадр «cover» в свободную от оверлея часть
     function layout() {
@@ -259,7 +267,8 @@
     poll(); setInterval(poll, 20000);
 
     let lastClock = "";
-    app.ticker.add((tk) => {
+    app.ticker.add((tk) => { try { tick(tk); } catch (e) { console.warn("scene tick", e); } });
+    function tick(tk) {
       const dt = tk.deltaTime;
       st.t += dt;
       const t = st.t;
@@ -271,7 +280,7 @@
 
       // поза: плавная смена картинки; если картинки нет — оттенок
       const want = st.reading && poseTex.reading ? "reading" : st.pose;
-      if (want !== shownPose) {
+      if (want !== shownPose && fade >= 1) {          // новая поза только после окончания смены
         bodyB.texture = poseTex[want] || poseTex.normal;
         shownPose = want; fade = 0;
       }
@@ -303,8 +312,11 @@
       screenGlow.alpha = 0.6 + 0.4 * Math.sin(t * 0.05);
 
       // часы
-      const now = mskTime();
-      if (now !== lastClock) { clockText.text = now; lastClock = now; }
+      if (performance.now() - clockAt > 1000) {
+        clockAt = performance.now();
+        const now = mskTime();
+        if (now !== lastClock) { clockText.text = now; lastClock = now; }
+      }
       clockText.alpha = Math.floor(t / 30) % 2 ? 1 : 0.96;
 
       // пар
@@ -320,15 +332,13 @@
       // зерно и лаг
       grain.seed = Math.random();
       if (st.lag) {
-        grain.noise = 0.35;
+        if (!lagOn) { lagOn = true; grain.noise = 0.35; world.filters = lagFilters; baseX = world.x; }
         lagShift.reset(); lagShift.hue(Math.random() * 40 - 20, false);
-        world.filters = [grain, lagShift];
-        layout();
-        world.x += (Math.random() - 0.5) * 8;
-      } else if (world.filters.length > 1) {
-        grain.noise = 0.06; world.filters = [grain]; layout();
+        world.x = baseX + (Math.random() - 0.5) * 8;
+      } else if (lagOn) {
+        lagOn = false; grain.noise = 0.06; world.filters = calmFilters; layout();
       }
-    });
+    }
   })().catch((e) => {
     console.warn("Сцена PixiJS не запустилась, показываю статичный кадр:", e);
     root.querySelectorAll("canvas").forEach((c) => c.remove());
