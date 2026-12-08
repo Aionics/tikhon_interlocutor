@@ -1,0 +1,141 @@
+:root {
+  --bg: #0e0e10;
+  --panel: rgba(18, 18, 22, 0.78);
+  --panel-solid: #18181b;
+  --line: rgba(255, 255, 255, 0.08);
+  --text: #efeff1;
+  --muted: #a1a1aa;
+  --accent: #d8a24a;      /* тёплый, как лампа в комнате */
+  --viewer: #7fb3ff;
+  --tikhon: #e7b45b;
+  --danger: #ff6b6b;
+  --ok: #7ed492;
+  --ov-width: 380px;
+  font-family: Inter, "Segoe UI", Roboto, system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden; }
+button { font: inherit; color: inherit; cursor: pointer; }
+
+/* --- кадр на весь экран --- */
+#stage { position: fixed; inset: 0; background: #000; }
+#scene { position: absolute; inset: 0; }
+#scene canvas { display: block; width: 100%; height: 100%; }
+#live-badge {
+  position: absolute; top: 14px; left: 14px; padding: 5px 10px; border-radius: 4px;
+  background: rgba(0, 0, 0, .55); font-size: 13px; letter-spacing: .02em;
+}
+#live-badge .dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #eb0400; margin-right: 6px;
+  animation: pulse 1.6s infinite;
+}
+@keyframes pulse { 50% { opacity: .35; } }
+
+#subtitles {
+  position: absolute; left: 50%; bottom: 7%; transform: translateX(calc(-50% - var(--ov-width) / 2));
+  max-width: min(900px, calc(100% - var(--ov-width) - 60px)); padding: 8px 16px; border-radius: 6px;
+  background: rgba(0, 0, 0, .62); font-size: clamp(16px, 1.6vw, 24px); line-height: 1.35; text-align: center;
+  text-shadow: 0 1px 2px #000; opacity: 0; transition: opacity .4s;
+}
+#subtitles.show { opacity: 1; }
+
+#lag {
+  position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(255,255,255,.04) 0 2px, transparent 2px 4px);
+  animation: jitter .18s steps(2) infinite;
+}
+#lag .lag-text { background: rgba(0,0,0,.7); padding: 10px 18px; border-radius: 6px; font-size: 18px; }
+@keyframes jitter { 50% { transform: translate(2px, -1px); filter: hue-rotate(40deg); } }
+
+/* --- оверлей справа --- */
+#overlay {
+  position: fixed; top: 0; right: 0; bottom: 0; width: var(--ov-width);
+  display: flex; flex-direction: column; background: var(--panel); backdrop-filter: blur(6px);
+  border-left: 1px solid var(--line);
+}
+.ov-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; gap: 4px; }
+.tab { background: none; border: 0; padding: 6px 10px; border-radius: 4px; color: var(--muted); font-weight: 600; }
+.tab.active { color: var(--text); background: rgba(255,255,255,.08); }
+
+.profile { position: relative; }
+#profile-btn { width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--accent); color: #1b1407; font-weight: 700; }
+#profile-menu {
+  position: absolute; right: 0; top: 40px; width: 240px; z-index: 5; padding: 6px;
+  background: var(--panel-solid); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.5);
+}
+#profile-menu button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 7px 8px; border-radius: 4px; }
+#profile-menu button:hover { background: rgba(255,255,255,.07); }
+.pm-nick { padding: 6px 8px; font-weight: 700; }
+.pm-sep { padding: 8px 8px 2px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); margin-top: 4px; }
+
+.tab-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#messages { flex: 1; overflow-y: auto; padding: 10px 12px; font-size: 14px; line-height: 1.45; }
+.msg { margin: 0 0 8px; word-wrap: break-word; }
+.msg .nick { font-weight: 700; margin-right: 4px; }
+.msg.viewer .nick { color: var(--viewer); }
+.msg.tikhon .nick { color: var(--tikhon); }
+.msg .badge { display: inline-block; font-size: 10px; padding: 0 4px; margin-right: 4px; border-radius: 3px; background: var(--tikhon); color: #1b1407; font-weight: 700; vertical-align: 1px; }
+.msg .st { margin-left: 6px; font-size: 12px; color: var(--muted); }
+.msg .st.ok { color: var(--ok); }
+.msg.undelivered .st { color: var(--danger); }
+.msg.service { color: var(--muted); font-size: 13px; }
+.msg.service::before { content: "🤖 "; }
+.news-card {
+  display: block; margin: 6px 0 2px; padding: 8px 10px; border-left: 3px solid var(--accent);
+  background: rgba(255,255,255,.05); border-radius: 4px; color: var(--text); text-decoration: none;
+}
+.news-card:hover { background: rgba(255,255,255,.09); }
+.news-card .src { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.news-card .ttl { font-weight: 600; margin-top: 2px; }
+.news-card .sample { color: var(--danger); }
+.cursor::after { content: "▍"; animation: pulse 1s infinite; }
+
+#typing-line { padding: 0 12px 6px; font-size: 12px; color: var(--muted); font-style: italic; }
+#chat-form { display: flex; gap: 6px; padding: 10px; border-top: 1px solid var(--line); }
+#chat-input { flex: 1; padding: 9px 10px; border-radius: 6px; border: 1px solid var(--line); background: rgba(0,0,0,.4); color: var(--text); font: inherit; }
+#chat-input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+#chat-send { width: 40px; border: 0; border-radius: 6px; background: var(--accent); color: #1b1407; font-weight: 700; }
+#chat-send:disabled, #chat-input:disabled { opacity: .5; cursor: default; }
+
+/* --- О стриме --- */
+#about { flex: 1; overflow-y: auto; padding: 12px; font-size: 13px; }
+#about h3 { margin: 14px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+#about h3:first-child { margin-top: 0; }
+.axis { margin: 4px 0 8px; }
+.axis .lbl { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+.bar { position: relative; height: 8px; background: rgba(255,255,255,.08); border-radius: 4px; }
+.bar .zero { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: rgba(255,255,255,.3); }
+.bar .fill { position: absolute; top: 0; bottom: 0; background: var(--accent); border-radius: 4px; }
+.bar .range { position: absolute; top: 0; bottom: 0; background: rgba(216,162,74,.18); }
+.bar .mark { position: absolute; top: -3px; width: 3px; height: 14px; background: var(--accent); border-radius: 1px; }
+.param { margin: 6px 0; }
+.param .lbl { display: flex; justify-content: space-between; font-size: 12px; }
+.param .lbl span:last-child { color: var(--muted); }
+.list { margin: 0; padding-left: 16px; }
+.list li { margin: 3px 0; }
+.list .when { color: var(--muted); }
+.fact { display: flex; justify-content: space-between; gap: 6px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+.fact button { background: none; border: 0; color: var(--muted); }
+.fact button:hover { color: var(--danger); }
+#reset-btn { margin-top: 14px; width: 100%; padding: 9px; border-radius: 6px; border: 1px solid var(--danger); background: none; color: var(--danger); }
+.muted { color: var(--muted); }
+
+/* --- вход --- */
+.modal { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.6); z-index: 10; }
+.modal[hidden] { display: none; }
+.modal-box { width: min(360px, 92vw); padding: 22px; border-radius: 10px; background: var(--panel-solid); border: 1px solid var(--line); }
+.modal-box h2 { margin: 0 0 6px; }
+.modal-box p { margin: 0 0 12px; color: var(--muted); }
+.modal-box input { width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--line); background: #000; color: var(--text); font: inherit; }
+.modal-box button[type=submit] { margin-top: 10px; width: 100%; padding: 10px; border: 0; border-radius: 6px; background: var(--accent); color: #1b1407; font-weight: 700; }
+#login-list button { margin: 8px 6px 0 0; padding: 5px 10px; border-radius: 14px; border: 1px solid var(--line); background: none; }
+
+/* --- узкий экран: чат уходит вниз, поверх нижней части кадра --- */
+@media (max-width: 900px) {
+  :root { --ov-width: 0px; }
+  #overlay { top: auto; left: 0; width: auto; height: 46vh; border-left: 0; border-top: 1px solid var(--line); }
+  #subtitles { bottom: calc(46vh + 10px); max-width: calc(100% - 24px); font-size: 16px; }
+}

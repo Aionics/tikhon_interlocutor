@@ -1,0 +1,94 @@
+"""Сборка запроса к модели (DESIGN.md 2.7, шаг 4).
+
+Порядок неизменен:
+1. system: канон (побайтно одинаковый между вызовами — для кэша на сервере модели);
+2. история чата последними репликами (как диалог);
+3. итоговое сообщение: состояние, память, хроника, вспомненное, новость, задача, реплика зрителя
+   и в самом конце короткое напоминание о характере (маленькие модели сильнее слушают последнее).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .canon import CANON, REMINDER
+
+LENGTHS = {
+    "short": ("Ответь одним коротким предложением.", 70),
+    "medium": ("Ответь двумя-тремя предложениями.", 140),
+    "long": ("Ответь четырьмя-пятью предложениями, не больше.", 240),
+}
+
+TASKS = {
+    "reply": "Ответь зрителю на его сообщение в чате.",
+    "greeting": ("Зритель только что зашёл на стрим. Поздоровайся. Если вы уже знакомы, вспомни его. "
+                 "Если с прошлого раза что-то произошло в твоей жизни, коротко расскажи об этом."),
+    "game_comment": "Зритель молчит. Коротко прокомментируй, что сейчас происходит у тебя в игре (Minecraft).",
+    "initiative": ("Зритель молчит. Ты сам заговариваешь, будто вдруг вспомнил кое-что: начни со слов "
+                   "вроде «О, вспомнил…» или «Кстати…» и подними тему ниже."),
+}
+
+
+@dataclass
+class PromptContext:
+    task: str = "reply"
+    length: str = "medium"
+    viewer_nick: str = ""
+    viewer_message: str = ""
+    now_text: str = ""
+    elapsed_text: str = ""
+    mood_text: str = ""
+    style_notes: list[str] = field(default_factory=list)
+    facts: list[str] = field(default_factory=list)
+    open_topics: list[str] = field(default_factory=list)
+    visit_summaries: list[str] = field(default_factory=list)
+    chronicle: list[str] = field(default_factory=list)
+    recalled: list[str] = field(default_factory=list)
+    news: dict | None = None
+    topic_hint: str = ""
+    history: list[dict] = field(default_factory=list)  # [{"role": "viewer"|"tikhon", "content": str}]
+
+
+def _section(title: str, lines: list[str]) -> str:
+    lines = [l for l in lines if l]
+    if not lines:
+        return ""
+    return f"[{title}]\n" + "\n".join(f"- {l}" for l in lines)
+
+
+def length_settings(length: str) -> tuple[str, int]:
+    return LENGTHS.get(length, LENGTHS["medium"])
+
+
+def build_messages(ctx: PromptContext) -> list[dict]:
+    msgs: list[dict] = [{"role": "system", "content": CANON}]
+
+    for h in ctx.history:
+        role = "assistant" if h["role"] == "tikhon" else "user"
+        content = h["content"] if role == "assistant" else f"[Зритель {ctx.viewer_nick} пишет в чат] {h['content']}"
+        msgs.append({"role": role, "content": content})
+
+    parts: list[str] = []
+    state = [ctx.now_text and f"Сейчас: {ctx.now_text}", ctx.elapsed_text, ctx.mood_text]
+    parts.append(_section("Твоё состояние", state))
+    parts.append(_section("Стиль общения с этим зрителем", ctx.style_notes))
+    parts.append(_section(f"Что ты помнишь о зрителе {ctx.viewer_nick}".strip(), ctx.facts))
+    parts.append(_section("О чём стоит спросить зрителя", ctx.open_topics))
+    parts.append(_section("Прошлые разговоры с ним", ctx.visit_summaries))
+    parts.append(_section("Недавно в твоей жизни (это уже случилось, не противоречь этому)", ctx.chronicle))
+    parts.append(_section("Вспомнилось из прошлых разговоров", ctx.recalled))
+    if ctx.news:
+        n = ctx.news
+        parts.append(_section("Реальная новость (говори только то, что здесь есть; ссылку добавят сами)",
+                              [f"{n.get('title', '')} — источник {n.get('source', '')}",
+                               n.get("summary") or ""]))
+    task = TASKS.get(ctx.task, TASKS["reply"])
+    if ctx.topic_hint:
+        task += f" Тема: {ctx.topic_hint}"
+    parts.append(f"[Задача]\n{task}")
+    if ctx.task == "reply" and ctx.viewer_message:
+        parts.append(f"[Зритель {ctx.viewer_nick} пишет в чат] {ctx.viewer_message}")
+    length_text, _ = length_settings(ctx.length)
+    parts.append(REMINDER.format(length=length_text))
+
+    msgs.append({"role": "user", "content": "\n\n".join(p for p in parts if p)})
+    return msgs
