@@ -45,7 +45,7 @@ def sse(events: Iterator[dict]) -> StreamingResponse:
                 yield f"event: {ev['type']}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n"
         except Exception as exc:  # не оставляем клиента без ответа
             log.exception("stream failed")
-            yield f"event: error\ndata: {json.dumps({'type': 'error', 'text': str(exc)}, ensure_ascii=False)}\n\n"
+            yield f"event: error\ndata: {json.dumps({'type': 'error', 'text': 'Стрим лагает… напиши ещё раз чуть позже.'}, ensure_ascii=False)}\n\n"
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
@@ -158,6 +158,9 @@ def create_app(settings: Settings | None = None, tikhon: Tikhon | None = None) -
                 "energy": round(m.energy, 3), "valence": round(m.valence, 3),
                 "game": game_activity(now), "server_time": time.time()}
 
+    assets = ROOT / "assets"
+    if assets.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets), name="assets")
     web = ROOT / "web"
     if web.is_dir():
         app.mount("/", StaticFiles(directory=web, html=True), name="web")
