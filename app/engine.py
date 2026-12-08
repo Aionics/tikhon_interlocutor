@@ -63,9 +63,13 @@ ANALYSIS_SYSTEM = """Ты анализируешь сообщение зрите
   simpler_words (проще, без старинных слов), more_old_words (больше старинных слов),
   less_grumble (меньше ворчать), less_topic:X или more_topic:X, где X одно из game, life, news, memories, ai.
 - topic_taken: если перед этим Тихон сам поднял тему — true, если зритель её подхватил, false, если проигнорировал или сменил; иначе null.
-- asks_news: true, если зритель спрашивает про новости.
+- asks_news: true, если зритель в новом сообщении спрашивает про новости или что нового в городе.
+signals, asks_news и tone определяй только по новому сообщению зрителя, не по истории.
 - advice: если зритель советует Тихону, как поступить в одной из ситуаций ниже, {"plot_id": "...", "option": "..."}; иначе null."""
 
+
+REQUEST_RE = re.compile(r"больше|меньше|не надо|хватит|давай|хочу|не хочу|чаще|реже|поменьше|побольше|не говори|не рассказывай", re.I)
+NEWS_RE = re.compile(r"новост|что нового|что слышно|в городе|в москве|по москве|слышал", re.I)
 
 # Запасное распознавание явных просьб кодом (если модель их пропустила).
 _EXPLICIT_RE = [
@@ -106,6 +110,8 @@ class Tikhon:
         self.db = db
         self.llm = llm
         self.clock = clock or Clock()
+        if getattr(db, "clock", None) is None:
+            db.clock = self.clock       # одно время для базы и логики
         self.rng = rng or random.Random()
         self.mood = MoodEngine(db, self.clock)
         self.adaptation = Adaptation(db)
@@ -245,7 +251,7 @@ class Tikhon:
                     self._apply_analysis(viewer_id, mid, analysis, text)  # шаг 3
                 except Exception as exc:  # кривой ответ анализа не должен ронять ответ
                     log.warning("applying analysis failed: %s", exc)
-                if analysis.get("asks_news"):
+                if analysis.get("asks_news") is True and NEWS_RE.search(text):
                     items = self._available_news(viewer_id)
                     news_item = items[0] if items else None
             try:
@@ -260,7 +266,8 @@ class Tikhon:
             params = self.adaptation.get(viewer_id)
             ctx = self._context(viewer_id, "reply", sample_length(params, self.rng), viewer_message=text,
                                 recalled=recalled, news=news_item, history=self._history(viewer_id, exclude_id=mid))
-            if news_item is None and analysis is not None and analysis.get("asks_news") and self.news is not None:
+            if (news_item is None and analysis is not None and analysis.get("asks_news") is True
+                    and NEWS_RE.search(text) and self.news is not None):
                 ctx.topic_hint = "новости сейчас не грузятся, скажи об этом по-своему"
             yield from self._speak(viewer_id, ctx, "chat", strip_greeting=True, news_item=news_item,
                                    failed_message_id=mid)
@@ -322,7 +329,15 @@ class Tikhon:
     def _apply_analysis(self, viewer_id: int, message_id: int, a: dict, text: str = "") -> None:
         def strs(key):
             v = a.get(key)
-            return [s for s in v if isinstance(s, str)] if isinstance(v, list) else []
+            if isinstance(v, str):
+                v = [v]
+            out = []
+            for item in v if isinstance(v, list) else []:
+                if isinstance(item, dict):   # модель иногда отдаёт [{"fact": "..."}]
+                    item = next((x for x in item.values() if isinstance(x, str)), None)
+                if isinstance(item, str) and item.strip():
+                    out.append(item.strip())
+            return out
 
         self.memory.add_facts(viewer_id, strs("facts")[:5], message_id)
         self.memory.add_topics(viewer_id, strs("open_topics")[:3], message_id)
@@ -337,7 +352,11 @@ class Tikhon:
         signals: list[tuple[str, bool]] = []
         for s in explicit_signals(a.get("signals"), text):
             if s == "less_grumble":
+                if not re.search(r"ворч", text, re.I):   # модель путает грубость с этой просьбой
+                    continue
                 self.mood.apply_signal("viewer_asked_less_grumble", viewer_id)
+            elif s.startswith(("more_topic", "less_topic")) and not REQUEST_RE.search(text):
+                continue    # вопрос «что строишь в игре?» не просьба говорить об игре больше
             elif s in KNOWN_SIGNALS and not s.startswith(("topic_taken", "topic_ignored")):
                 signals.append((s, True))
         last_topic = self.db.get_world(f"last_topic:{viewer_id}")

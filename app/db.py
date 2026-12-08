@@ -140,7 +140,11 @@ def now() -> float:
 class Database:
     """Одно соединение SQLite под блокировкой. Методы короткие и синхронные."""
 
-    def __init__(self, path: Path | str):
+    def _now(self) -> float:
+        return self.clock.now() if self.clock is not None else now()
+
+    def __init__(self, path: Path | str, clock=None):
+        self.clock = clock          # объект с .now(); по умолчанию системное время
         self.path = Path(path) if str(path) != ":memory:" else path
         if isinstance(self.path, Path):
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -223,7 +227,7 @@ class Database:
     # --- зрители --------------------------------------------------------
     def create_viewer(self, nickname: str) -> int:
         with self.tx() as c:
-            cur = c.execute("INSERT INTO viewers(nickname, created_at) VALUES (?, ?)", (nickname, now()))
+            cur = c.execute("INSERT INTO viewers(nickname, created_at) VALUES (?, ?)", (nickname, self._now()))
             return int(cur.lastrowid)
 
     def get_viewer(self, viewer_id: int) -> sqlite3.Row | None:
@@ -234,12 +238,12 @@ class Database:
 
     def touch_viewer(self, viewer_id: int, ts: float | None = None) -> None:
         with self.tx() as c:
-            c.execute("UPDATE viewers SET last_seen_at = ? WHERE id = ?", (ts or now(), viewer_id))
+            c.execute("UPDATE viewers SET last_seen_at = ? WHERE id = ?", (ts or self._now(), viewer_id))
 
     # --- визиты ---------------------------------------------------------
     def start_visit(self, viewer_id: int) -> int:
         with self.tx() as c:
-            cur = c.execute("INSERT INTO visits(viewer_id, started_at) VALUES (?, ?)", (viewer_id, now()))
+            cur = c.execute("INSERT INTO visits(viewer_id, started_at) VALUES (?, ?)", (viewer_id, self._now()))
             return int(cur.lastrowid)
 
     def last_visit(self, viewer_id: int, before_id: int | None = None) -> sqlite3.Row | None:
@@ -251,7 +255,7 @@ class Database:
 
     def set_visit_summary(self, visit_id: int, summary: str) -> None:
         with self.tx() as c:
-            c.execute("UPDATE visits SET summary = ?, ended_at = ? WHERE id = ?", (summary, now(), visit_id))
+            c.execute("UPDATE visits SET summary = ?, ended_at = ? WHERE id = ?", (summary, self._now(), visit_id))
 
     def visit_summaries(self, viewer_id: int, limit: int = 3) -> list[sqlite3.Row]:
         return self.query(
@@ -275,7 +279,7 @@ class Database:
             cur = c.execute(
                 "INSERT INTO messages(viewer_id, role, kind, content, status, news_id, created_at)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (viewer_id, role, kind, content, status, news_id, ts or now()),
+                (viewer_id, role, kind, content, status, news_id, ts or self._now()),
             )
             return int(cur.lastrowid)
 
@@ -301,7 +305,7 @@ class Database:
         with self.tx() as c:
             cur = c.execute(
                 "INSERT INTO facts(viewer_id, text, source_message_id, created_at) VALUES (?, ?, ?, ?)",
-                (viewer_id, text, source_message_id, now()),
+                (viewer_id, text, source_message_id, self._now()),
             )
             return int(cur.lastrowid)
 
@@ -324,7 +328,7 @@ class Database:
         with self.tx() as c:
             cur = c.execute(
                 "INSERT INTO open_topics(viewer_id, text, source_message_id, created_at) VALUES (?, ?, ?, ?)",
-                (viewer_id, text, source_message_id, now()),
+                (viewer_id, text, source_message_id, self._now()),
             )
             return int(cur.lastrowid)
 
@@ -336,10 +340,10 @@ class Database:
     def close_topic(self, topic_id: int, viewer_id: int | None = None) -> None:
         with self.tx() as c:
             if viewer_id is None:
-                c.execute("UPDATE open_topics SET closed_at = ? WHERE id = ?", (now(), topic_id))
+                c.execute("UPDATE open_topics SET closed_at = ? WHERE id = ?", (self._now(), topic_id))
             else:
                 c.execute("UPDATE open_topics SET closed_at = ? WHERE id = ? AND viewer_id = ?",
-                          (now(), topic_id, viewer_id))
+                          (self._now(), topic_id, viewer_id))
 
     # --- адаптация ------------------------------------------------------
     def get_adaptation(self, viewer_id: int) -> dict[str, Any] | None:
@@ -351,13 +355,13 @@ class Database:
             c.execute(
                 "INSERT INTO adaptation(viewer_id, params, updated_at) VALUES (?, ?, ?)"
                 " ON CONFLICT(viewer_id) DO UPDATE SET params = excluded.params, updated_at = excluded.updated_at",
-                (viewer_id, json.dumps(params, ensure_ascii=False), now()),
+                (viewer_id, json.dumps(params, ensure_ascii=False), self._now()),
             )
             for e in log_entries or []:
                 c.execute(
                     "INSERT INTO adaptation_log(viewer_id, signal, param, old_value, new_value, explicit, created_at)"
                     " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (viewer_id, e["signal"], e["param"], e.get("old"), e.get("new"), int(e.get("explicit", 0)), now()),
+                    (viewer_id, e["signal"], e["param"], e.get("old"), e.get("new"), int(e.get("explicit", 0)), self._now()),
                 )
 
     def adaptation_log(self, viewer_id: int, limit: int = 50) -> list[sqlite3.Row]:
@@ -370,7 +374,7 @@ class Database:
         return self.query_one("SELECT * FROM mood WHERE id = 1")
 
     def save_mood(self, energy: float, valence: float, log_entries: list[dict] | None = None, ts: float | None = None) -> None:
-        t = ts or now()
+        t = ts or self._now()
         with self.tx() as c:
             c.execute(
                 "INSERT INTO mood(id, energy, valence, updated_at) VALUES (1, ?, ?, ?)"
@@ -394,7 +398,7 @@ class Database:
         with self.tx() as c:
             cur = c.execute(
                 "INSERT INTO chronicle(kind, plot_id, stage, text, happened_at, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (kind, plot_id, stage, text, happened_at, now()),
+                (kind, plot_id, stage, text, happened_at, self._now()),
             )
             return int(cur.lastrowid)
 
@@ -417,7 +421,7 @@ class Database:
                 "INSERT INTO plot_state(plot_id, stage, outcome, updated_at) VALUES (?, ?, ?, ?)"
                 " ON CONFLICT(plot_id) DO UPDATE SET stage = excluded.stage, outcome = excluded.outcome,"
                 " updated_at = excluded.updated_at",
-                (plot_id, stage, outcome, now()),
+                (plot_id, stage, outcome, self._now()),
             )
 
     def get_world(self, key: str, default: str | None = None) -> str | None:
@@ -440,7 +444,7 @@ class Database:
                     "INSERT OR IGNORE INTO news(guid, source, title, link, summary, published_at, fetched_at, is_sample)"
                     " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (it["guid"], it["source"], it["title"], it["link"], it.get("summary"), it.get("published_at"),
-                     now(), int(is_sample)),
+                     self._now(), int(is_sample)),
                 )
                 added += cur.rowcount
         return added

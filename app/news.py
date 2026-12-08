@@ -131,6 +131,8 @@ class NewsService:
         rows = self.db.latest_news(limit=40, include_sample=False) or self.db.latest_news(limit=40)
         seen = self.db.news_discussed(viewer_id) if viewer_id is not None else set()
         out = [dict(r) for r in rows if r["id"] not in seen]
+        # сначала официальные городские (mos.ru), потом остальные; внутри — по свежести (порядок из базы)
+        out.sort(key=lambda r: 0 if r["source"] == "mos.ru" else 1)
         return out[:limit]
 
     def status(self) -> str:
