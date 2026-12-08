@@ -308,6 +308,18 @@ class Database:
     def facts(self, viewer_id: int) -> list[sqlite3.Row]:
         return self.query("SELECT * FROM facts WHERE viewer_id = ? ORDER BY id", (viewer_id,))
 
+    def delete_fact(self, viewer_id: int, fact_id: int) -> bool:
+        with self.tx() as c:
+            cur = c.execute("DELETE FROM facts WHERE id = ? AND viewer_id = ?", (fact_id, viewer_id))
+            return cur.rowcount > 0
+
+    def messages_between(self, viewer_id: int, start: float, end: float | None = None) -> list[sqlite3.Row]:
+        if end is None:
+            return self.query("SELECT * FROM messages WHERE viewer_id = ? AND created_at >= ? ORDER BY id",
+                              (viewer_id, start))
+        return self.query("SELECT * FROM messages WHERE viewer_id = ? AND created_at >= ? AND created_at < ?"
+                          " ORDER BY id", (viewer_id, start, end))
+
     def add_open_topic(self, viewer_id: int, text: str, source_message_id: int | None) -> int:
         with self.tx() as c:
             cur = c.execute(
