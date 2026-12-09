@@ -156,11 +156,20 @@ def create_app(settings: Settings | None = None, tikhon: Tikhon | None = None) -
         m = tikhon.mood.current()
         return {"now": now, "now_text": human_now(tikhon.clock.local()), "pose": pose(m),
                 "energy": round(m.energy, 3), "valence": round(m.valence, 3),
-                "game": game_activity(now), "server_time": time.time()}
+                "game": game_activity(now), "server_time": time.time(),
+                "away_seconds": round(tikhon.away_left())}
 
     assets = ROOT / "assets"
     if assets.is_dir():
         app.mount("/assets", StaticFiles(directory=assets), name="assets")
+    @app.middleware("http")
+    async def no_stale_frontend(request, call_next):
+        # браузер перепроверяет js/css/html при каждой загрузке: после правок не нужен Ctrl+F5
+        resp = await call_next(request)
+        if request.url.path == "/" or request.url.path.endswith((".js", ".css", ".html")):
+            resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
     web = ROOT / "web"
     if web.is_dir():
         app.mount("/", StaticFiles(directory=web, html=True), name="web")
