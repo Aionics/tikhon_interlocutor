@@ -43,7 +43,7 @@ from .topics import ROLL_SECONDS, choose_topic, should_speak
 log = logging.getLogger(__name__)
 
 HISTORY_MESSAGES = 10
-MAX_SILENCE_SECONDS = 120        # страховка: не дольше ~2 минут тишины
+MAX_SILENCE_SECONDS = 360        # страховка: не дольше ~6 минут тишины
 LONG_ABSENCE_SECONDS = 3 * 86400
 LAG_TEXT = "Стрим лагает… переподключаюсь. Напиши ещё раз чуть позже."
 AWAY_TEXT = "Тихон ушёл за чаем. Скоро вернётся, напиши ему чуть позже."

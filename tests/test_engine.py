@@ -158,13 +158,13 @@ def test_signals_and_topic_taken_update_adaptation(tmp_path):
     assert any("ворч" in r["cause"] for r in db.mood_log())
 
 
-def test_idle_roll_and_two_minute_guard(tmp_path):
+def test_idle_roll_and_silence_guard(tmp_path):
     db, llm, t, vid = make(tmp_path)
     t.last_activity[vid] = t.clock.now()
     t.rng = random.Random(0)
     spoke = sum(t.idle(vid) is not None for _ in range(200))
     assert 5 < spoke < 60
-    t.clock.advance(130)
+    t.clock.advance(370)
     gen = t.idle(vid)
     assert gen is not None
     ev = run(gen)

@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const $ = (s) => document.querySelector(s);
-  const ROLL_MS = 5000;
+  const ROLL_MS = 15000;
   const SUB_HOLD_MS = 6000;
   const scene = () => window.Scene || { setPose() {}, setReading() {}, setLag() {}, setTalking() {}, pushChat() {} };
 
