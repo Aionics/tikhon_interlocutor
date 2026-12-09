@@ -52,6 +52,12 @@ def _split(text: str) -> tuple[list[str], str]:
     return out, text[start:]
 
 
+_ASSISTANT = re.compile(
+    r"если (что-нибудь|что-то|что|тебе что-нибудь|тебе что-то) (ещё )?понадоб|дай(те)? (мне )?знать|помогу,? чем смогу"
+    r"|\bобращайся\b|^удач(и|ной|ного)\b[^.!?]{0,30}[.!?]*$|надеюсь, тебе (понравится|будет интересно)"
+    r"|спасибо, что (поделил|рассказал)", re.I)
+
+
 def clean_sentence(s: str, *, strip_greeting: bool = False) -> str:
     s = _SPEAKER.sub("", s)
     s = _MDLINK.sub(r"\1", s)
@@ -69,6 +75,9 @@ def clean_sentence(s: str, *, strip_greeting: bool = False) -> str:
     s = re.sub(r"\s{2,}", " ", s).strip(" \t\n-–—")
     if s and s[0].islower() and strip_greeting:
         s = s[0].upper() + s[1:]
+    # фразы ассистента Тихону не свойственны: такое предложение выкидываем целиком
+    if _ASSISTANT.search(s):
+        return ""
     # предложение из одних знаков препинания не нужно
     return s if re.search(r"\w", s) else ""
 

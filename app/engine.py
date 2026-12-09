@@ -29,7 +29,7 @@ import threading
 from typing import Iterator
 
 from .adaptation import BOUNDS, DEFAULTS, KNOWN_SIGNALS, TOPIC_NAMES, TOPICS, Adaptation, sample_length, style_notes
-from .clock import Clock, human_elapsed, human_now
+from .clock import Clock, human_datetime, human_elapsed, stream_age
 from .db import Database
 from .llm import LLMClient, LLMError
 from .memory import Memory
@@ -52,24 +52,31 @@ TONES = {"thanks": "viewer_thanks", "praise": "viewer_praise", "rude": "viewer_r
 ANALYSIS_SYSTEM = """Ты анализируешь сообщение зрителя в чате стрима. Стример — Тихон (домовой, играет в Minecraft).
 Верни только JSON такого вида:
 {"facts": [], "open_topics": [], "closed_topic_ids": [], "tone": "neutral", "signals": [],
- "topic_taken": null, "asks_news": false, "advice": null}
+ "topic_taken": null, "asks_news": false, "asks_domovoy": "no", "advice": null}
 Правила:
-- facts: новые устойчивые факты о зрителе, коротко, от третьего лица («у зрителя есть кошка Мурка»). Только то, что он сказал о себе. Уже известные не повторяй.
-- open_topics: события из жизни зрителя, о которых стоит спросить потом («спросить, как прошло собеседование в пятницу»). Вопросы зрителя к Тихону сюда не пиши.
+- facts: новые устойчивые факты о зрителе, коротко, от третьего лица («у зрителя есть кошка Мурка»). Только то, что он сказал о себе. Уже известные не повторяй. Если представился, пиши «зритель представился Димой». Временное состояние («кот заболел», «устал сегодня») — не факт, а открытая тема.
+- open_topics: события и временные состояния из жизни зрителя, о которых стоит спросить потом («спросить, как прошло собеседование в пятницу», «кот болеет — спросить, поправился ли»). Вопросы зрителя к Тихону (про игру, Леру, память, стрим) сюда не пиши никогда.
 - closed_topic_ids: id открытых тем, на которые зритель уже ответил.
-- tone: одно из neutral, thanks, praise, rude, sad, happy.
+- tone: одно из neutral, thanks, praise, rude, sad, happy. rude — только оскорбление или явная грубость; вопрос, даже прямой, это neutral. praise — только похвала Тихону.
 - signals: явные просьбы зрителя о манере общения, только если он прямо просит. Допустимые значения:
   shorter (короче), longer (подробнее), talk_less (реже заговаривать самому), talk_more (чаще),
   simpler_words (проще, без старинных слов), more_old_words (больше старинных слов),
   less_grumble (меньше ворчать), less_topic:X или more_topic:X, где X одно из game, life, news, memories, ai.
 - topic_taken: если перед этим Тихон сам поднял тему — true, если зритель её подхватил, false, если проигнорировал или сменил; иначе null.
 - asks_news: true, если зритель в новом сообщении спрашивает про новости или что нового в городе.
+- asks_domovoy: "no"; "soft", если зритель спрашивает или намекает, не домовой ли Тихон (не волшебник ли, не нечисть ли); "hard", если требует ответить прямо и честно или настаивает после уклончивого ответа.
 signals, asks_news и tone определяй только по новому сообщению зрителя, не по истории.
 - advice: если зритель советует Тихону, как поступить в одной из ситуаций ниже, {"plot_id": "...", "option": "..."}; иначе null."""
 
 
 STYLE_RE = re.compile(r"корот|короч|кратк|покороч|подробн|длинн|прощ|прост|словеч|старин|реже|чаще|молч|больше|меньше|не надо|хватит|давай|хочу|можешь|пожалуйста|не говори|не рассказывай", re.I)
 REQUEST_RE = re.compile(r"больше|меньше|не надо|хватит|давай|хочу|не хочу|чаще|реже|поменьше|побольше|не говори|не рассказывай", re.I)
+DOMOVOY_RE = re.compile(r"домов|нечист|волшебн|колдун", re.I)
+INSIST_RE = re.compile(r"честно|прямо|серь[её]зно|признайся|не ври|скажи как есть|никому не скажу", re.I)
+DOMOVOY_SOFT = ("Зритель спрашивает, не домовой ли ты. Не признавайся и не отрицай: уклонись неуверенно, "
+                "с шуткой или ворчанием («Да ну тебя… Кто ж его знает, кем я был»). Слово «домовой» о себе не говори.")
+DOMOVOY_HARD = ("Зритель прямо и настойчиво спрашивает, домовой ли ты. Признайся коротко и неохотно "
+                "(«Ладно. Домовой я. Только никому») и попроси не болтать. Не отрицай.")
 NEWS_RE = re.compile(r"новост|что нового|что слышно|в городе|в москве|по москве|слышал", re.I)
 
 # Запасное распознавание явных просьб кодом (если модель их пропустила).
@@ -138,7 +145,8 @@ class Tikhon:
         m = self.mood.current()
         ctx = PromptContext(
             task=task, length=length, viewer_nick=viewer["nickname"] if viewer else "",
-            now_text=human_now(self.clock.local()), mood_text=describe(m),
+            now_text=(f"{human_datetime(self.clock.local())}; ты стримишь уже {stream_age(self.clock.local())} "
+                      f"(с весны 2024)"), mood_text=describe(m),
             style_notes=style_notes(params), facts=self.memory.facts_lines(viewer_id),
             open_topics=[t["text"] for t in self.memory.topics(viewer_id)],
             visit_summaries=self.memory.visit_lines(viewer_id),
@@ -155,7 +163,8 @@ class Tikhon:
             self.news.refresh()
         except Exception as exc:  # новости не критичны
             log.warning("news refresh failed: %s", exc)
-        return self.news.available(viewer_id, limit=3)
+        # пример из файла (на случай без сети) модели как реальную новость не отдаём
+        return [n for n in self.news.available(viewer_id, limit=3) if not n.get("is_sample")]
 
     # --- генерация ------------------------------------------------------
     def _generate(self, ctx: PromptContext, strip_greeting: bool) -> Iterator[dict]:
@@ -271,10 +280,28 @@ class Tikhon:
             ctx = self._context(viewer_id, "reply", length, viewer_message=text,
                                 recalled=recalled, news=news_item, history=self._history(viewer_id, exclude_id=mid))
             if (news_item is None and analysis is not None and analysis.get("asks_news") is True
-                    and NEWS_RE.search(text) and self.news is not None):
-                ctx.topic_hint = "новости сейчас не грузятся, скажи об этом по-своему"
+                    and NEWS_RE.search(text)):
+                ctx.topic_hint = ("свежих новостей ты сейчас не знаешь. Честно скажи, что ничего не слышал, "
+                                  "и не придумывай никаких событий")
+            level = self._domovoy_level(viewer_id, text, analysis, mid)
+            if level:
+                ctx.topic_hint = DOMOVOY_HARD if level == "hard" else DOMOVOY_SOFT
             yield from self._speak(viewer_id, ctx, "chat", strip_greeting=True, news_item=news_item,
                                    failed_message_id=mid)
+
+    def _domovoy_level(self, viewer_id: int, text: str, analysis: dict | None, mid: int) -> str:
+        """Спрашивает ли зритель, не домовой ли Тихон: "", "soft" или "hard" (тогда он признаётся)."""
+        said = str((analysis or {}).get("asks_domovoy") or "no").lower()
+        by_text = bool(DOMOVOY_RE.search(text))
+        if said not in ("soft", "hard") and not by_text:
+            return ""
+        if said == "hard" or (by_text and INSIST_RE.search(text)):
+            return "hard"
+        # повторный вопрос после уклончивого ответа — это уже настойчивость
+        earlier = [r for r in self.db.recent_messages(viewer_id, 8) if r["role"] == "viewer" and r["id"] != mid]
+        if any(DOMOVOY_RE.search(r["content"]) for r in earlier):
+            return "hard"
+        return "soft"
 
     def idle(self, viewer_id: int, force: bool = False) -> Iterator[dict] | None:
         """Бросок при молчании. None — Тихон промолчал в этот раз."""
