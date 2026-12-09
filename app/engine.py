@@ -173,8 +173,9 @@ class Tikhon:
         messages = build_messages(ctx)
         parts: list[str] = []
         try:
+            keep = not ctx.secret_ok
             for sentence in stream_sentences(self.llm.stream(messages, max_tokens=max_tokens),
-                                             ctx.length, strip_greeting):
+                                             ctx.length, strip_greeting, keep):
                 parts.append(sentence)
                 yield {"type": "token", "text": sentence}
         except LLMError:
@@ -184,7 +185,7 @@ class Tikhon:
         text = "".join(parts).strip()
         if not text:  # одна перегенерация
             raw = self.llm.chat(messages, max_tokens=max_tokens, temperature=0.9)
-            text = clean_text(raw, ctx.length, strip_greeting)
+            text = clean_text(raw, ctx.length, strip_greeting, not ctx.secret_ok)
             if text:
                 yield {"type": "token", "text": text}
         yield {"type": "_text", "text": text}
@@ -286,6 +287,7 @@ class Tikhon:
             level = self._domovoy_level(viewer_id, text, analysis, mid)
             if level:
                 ctx.topic_hint = DOMOVOY_HARD if level == "hard" else DOMOVOY_SOFT
+                ctx.secret_ok = True
             yield from self._speak(viewer_id, ctx, "chat", strip_greeting=True, news_item=news_item,
                                    failed_message_id=mid)
 

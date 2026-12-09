@@ -113,11 +113,45 @@
     if (hold) state.subTimer = setTimeout(() => subs.classList.remove("show"), hold);
   }
 
+  // --- печать по буквам -------------------------------------------------
+  // Ответ приходит быстро, а Тихон «печатает» его по одной букве: паузы на знаках, бормотание на гласных.
+  function makeTyper(gen, onText) {
+    let target = "", shown = 0, timer = null, startAt = 0, started = false, waiters = [];
+    const delayFor = (ch) => {
+      if (".!?…".includes(ch)) return 380 + Math.random() * 200;
+      if (",;:—".includes(ch)) return 170 + Math.random() * 80;
+      if (ch === " ") return 25;
+      return 38 + Math.random() * 30;          // ~20 знаков в секунду, неровно, как живой
+    };
+    const done = () => { waiters.forEach((w) => w()); waiters = []; };
+    function tick() {
+      timer = null;
+      if (gen !== state.gen) { done(); return; }
+      if (!started) {
+        const wait = startAt - Date.now();
+        if (wait > 0) { timer = setTimeout(tick, wait); return; }
+        started = true; scene().setReading(false); scene().setTalking(true);
+      }
+      if (shown >= target.length) { scene().setTalking(false); done(); return; }
+      const ch = target[shown++];
+      onText(target.slice(0, shown));
+      if (window.Voice) window.Voice.say(ch);
+      timer = setTimeout(tick, delayFor(ch));
+    }
+    return {
+      readFor(ms) { startAt = Date.now() + ms; },
+      push(text) { target += text; if (!timer) tick(); },
+      set(text) { if (text.startsWith(target.slice(0, shown))) target = text; if (!timer) tick(); },
+      finish() { return new Promise((res) => { if (!timer && shown >= target.length) res(); else waiters.push(res); }); },
+      skip() { clearTimeout(timer); timer = null; shown = target.length; onText(target); done(); },
+    };
+  }
+
   // --- ход реплики Тихона ---------------------------------------------
   async function runTurn(path, body, viewerRow) {
     const gen = state.gen;
     state.busy = true;
-    let row = null, text = "";
+    let row = null, text = "", finalize = null;
     const ensureRow = () => {
       if (!row) {
         row = addMessage({ role: "tikhon", content: "" });
@@ -125,6 +159,14 @@
       }
       return row;
     };
+    const typer = makeTyper(gen, (t) => {
+      ensureRow().querySelector(".text").textContent = t;
+      subtitle(t);
+      scrollDown();
+    });
+    // «прочитать» сообщение зрителя: тем дольше, чем оно длиннее
+    const said = (body && body.text) || "";
+    typer.readFor(said ? Math.min(3000, 800 + said.length * 25) : 400);
     try {
       const spoke = await stream(path, body, (ev) => {
         if (gen !== state.gen) return;           // зритель сменился, этот поток уже не наш
@@ -133,27 +175,30 @@
             if (viewerRow) { viewerRow.dataset.id = ev.message_id; setStatus(viewerRow, "ok"); }
             typingLine("Тихон читает чат…"); subtitle("…"); scene().setReading(true);
           } else if (ev.state === "typing") {
-            typingLine("Тихон печатает…"); scene().setReading(false); scene().setTalking(true);
+            typingLine("Тихон печатает…");
           } else if (ev.state === "lag") {
             scene().setLag(true); $("#lag").hidden = false;
           }
         } else if (ev.type === "token") {
           text += ev.text;
-          ensureRow().querySelector(".text").textContent = text;
-          subtitle(text);
-          scrollDown();
+          typer.push(ev.text);
         } else if (ev.type === "done") {
           const m = ev.message;
-          const r = ensureRow();
-          const t = r.querySelector(".text");
-          t.textContent = m.content; t.classList.remove("cursor");
-          r.dataset.id = m.id;
-          if (m.news) r.append(newsCard(m.news));
-          subtitle(m.content, SUB_HOLD_MS + m.content.length * 40);
-          if (m.pose) scene().setPose(m.pose);
-          scene().pushChat("ded_tikhon", m.content);
-          scrollDown();
+          typer.set(m.content);
+          finalize = typer.finish().then(() => {
+            if (gen !== state.gen) return;
+            const r = ensureRow();
+            const t = r.querySelector(".text");
+            t.textContent = m.content; t.classList.remove("cursor");
+            r.dataset.id = m.id;
+            if (m.news) r.append(newsCard(m.news));
+            subtitle(m.content, SUB_HOLD_MS);
+            if (m.pose) scene().setPose(m.pose);
+            scene().pushChat("ded_tikhon", m.content);
+            scrollDown();
+          });
         } else if (ev.type === "error") {
+          typer.skip();
           if (row && !text) row.remove();
           if (row) row.querySelector(".text").classList.remove("cursor");
           if (viewerRow) setStatus(viewerRow, "undelivered");
@@ -161,8 +206,10 @@
           subtitle("");
         }
       });
+      if (finalize) await finalize;
       return spoke;
     } catch (e) {
+      typer.skip();
       if (gen !== state.gen) return false;
       if (viewerRow) setStatus(viewerRow, "undelivered");
       if (row && !text) row.remove();
@@ -253,6 +300,15 @@
   });
 
   // меню профиля
+  // звук бормотания
+  const soundBtn = $("#sound-btn");
+  const paintSound = () => {
+    const on = window.Voice ? window.Voice.enabled : false;
+    soundBtn.textContent = on ? "🔊" : "🔇"; soundBtn.setAttribute("aria-pressed", String(on));
+  };
+  soundBtn.addEventListener("click", (e) => { e.stopPropagation(); if (window.Voice) window.Voice.toggle(); paintSound(); });
+  paintSound();
+
   $("#profile-btn").addEventListener("click", async (e) => {
     e.stopPropagation();
     const menu = $("#profile-menu");
