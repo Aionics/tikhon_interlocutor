@@ -9,14 +9,14 @@
   let enabled = localStorage.getItem(KEY) !== "off";
 
   // форманты F1, F2, F3 (Гц) для мужского голоса, чуть ниже обычного: старик
-  const K = 0.93;
+  const K = 0.86;
   const F = {
     "а": [730, 1090, 2440], "о": [570, 840, 2410], "у": [300, 870, 2240], "ы": [400, 1500, 2300],
     "э": [530, 1840, 2480], "и": [270, 2290, 3010], "е": [450, 1950, 2600],
   };
   const ALIAS = { "я": "а", "ё": "о", "ю": "у" };
   const HISS = "сшщчцфхзж";            // шипящие и свистящие: шум
-  const BASE_F0 = 96;                   // низкий голос
+  const BASE_F0 = 78;                   // низкий голос
 
   let c = null, src = null, vib = null, vibGain = null, filters = [], voice = null, noiseGain = null, master = null;
   let talking = false, f0 = BASE_F0;
@@ -33,7 +33,7 @@
     voice.connect(master);
     src = c.createOscillator(); src.type = "sawtooth"; src.frequency.value = BASE_F0;
     // дрожание голоса: медленное вибрато
-    vib = c.createOscillator(); vib.frequency.value = 5.2;
+    vib = c.createOscillator(); vib.frequency.value = 4.6;
     vibGain = c.createGain(); vibGain.gain.value = 1.6;
     vib.connect(vibGain).connect(src.frequency);
     const levels = [1.0, 0.55, 0.22], widths = [90, 110, 160];
@@ -63,8 +63,8 @@
 
   function vowel(v) {
     const t = c.currentTime;
-    F[v].forEach((f, i) => filters[i].frequency.setTargetAtTime(f * K, t, 0.035));   // плавный переезд, без щелчков
-    f0 = Math.max(80, Math.min(118, f0 + (Math.random() - 0.5) * 10));            // интонация «гуляет»
+    F[v].forEach((f, i) => filters[i].frequency.setTargetAtTime(f * K, t, 0.05));   // плавный переезд, без щелчков
+    f0 = Math.max(64, Math.min(96, f0 + (Math.random() - 0.5) * 10));            // интонация «гуляет»
     src.frequency.setTargetAtTime(f0, t, 0.06);
     to(voice.gain, 1, 0.02);
   }
