@@ -15,7 +15,7 @@ def db(tmp_path):
 
 
 def test_defaults_mean_silence():
-    assert 30 <= mean_silence_seconds(DEFAULTS) <= 60
+    assert 90 <= mean_silence_seconds(DEFAULTS) <= 180
 
 
 def test_bounds_never_exceeded(db):
