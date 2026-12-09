@@ -154,7 +154,7 @@
       return Math.random() < 0.07 ? rnd(350, 900) : 0;                   // изредка задумался
     }
     function delayFor(ch) {
-      if (".!?…".includes(ch)) return rnd(450, 800);
+      if (".!?…".includes(ch)) return ".!?…\"»)".includes(target[shown] || " ") ? 60 : rnd(800, 1400);   // конец предложения = новое сообщение: пауза побольше
       if (",;:—".includes(ch)) return rnd(200, 340);
       if (ch === " ") return rnd(70, 140) + nextWord();     // пауза между словами слышна
       return (1000 / baseCps) * wordMul * rnd(0.6, 1.5);                 // каждая буква чуть неровно
@@ -188,21 +188,40 @@
     };
   }
 
+  // предложения: «Эка. Барон опять на клавиатуре!» → ["Эка.", "Барон опять на клавиатуре!"]
+  function splitSentences(t) {
+    return (t.match(/[^.!?…]+(?:[.!?…]+["»)]*|$)/g) || []).map((s) => s.trim()).filter(Boolean);
+  }
+
   // --- ход реплики Тихона ---------------------------------------------
   async function runTurn(path, body, viewerRow) {
     const gen = state.gen;
     state.busy = true;
-    let row = null, text = "", finalize = null;
-    const ensureRow = () => {
-      if (!row) {
-        row = addMessage({ role: "tikhon", content: "" });
-        row.querySelector(".text").classList.add("cursor");
+    // каждое предложение Тихона — отдельное сообщение в чате, как пишут живые стримеры
+    let rows = [], text = "", finalize = null;
+    const render = (full, final) => {
+      const parts = splitSentences(full);
+      parts.forEach((p, i) => {
+        if (!rows[i]) {
+          if (rows.length) rows[rows.length - 1].querySelector(".text").classList.remove("cursor");
+          const r = addMessage({ role: "tikhon", content: "" });
+          r.querySelector(".text").classList.add("cursor");
+          rows.push(r);
+        }
+        rows[i].querySelector(".text").textContent = p;
+      });
+      if (final) {
+        rows.splice(parts.length).forEach((r) => r.remove());
+        rows.forEach((r) => r.querySelector(".text").classList.remove("cursor"));
       }
-      return row;
+      return parts;
+    };
+    const dropEmpty = () => {
+      rows = rows.filter((r) => { const t = r.querySelector(".text"); t.classList.remove("cursor"); if (!t.textContent) { r.remove(); return false; } return true; });
     };
     const typer = makeTyper(gen, (t) => {
-      ensureRow().querySelector(".text").textContent = t;
-      subtitle(t);
+      const parts = render(t, false);
+      subtitle(parts[parts.length - 1] || "");
       scrollDown();
     });
     // «прочитать» сообщение зрителя: тем дольше, чем оно длиннее
@@ -228,27 +247,22 @@
           typer.set(m.content);
           finalize = typer.finish().then(() => {
             if (gen !== state.gen) return;
-            const r = ensureRow();
-            const t = r.querySelector(".text");
-            t.textContent = m.content; t.classList.remove("cursor");
-            r.dataset.id = m.id;
-            if (m.news) r.append(newsCard(m.news));
-            subtitle(m.content, SUB_HOLD_MS);
+            const parts = render(m.content, true);
+            rows.forEach((r) => { r.dataset.id = m.id; });
+            if (m.news && rows.length) rows[rows.length - 1].append(newsCard(m.news));
+            subtitle(parts[parts.length - 1] || "", SUB_HOLD_MS);
             if (m.pose) scene().setPose(m.pose);
-            scene().pushChat("ded_tikhon", m.content);
+            parts.forEach((p) => scene().pushChat("ded_tikhon", p));
             scrollDown();
           });
         } else if (ev.type === "away") {
-          typer.skip();
-          if (row && !text) row.remove();
+          typer.skip(); dropEmpty();
           if (viewerRow) setStatus(viewerRow, "undelivered");
           addMessage({ role: "service", content: ev.text });
           typingLine(""); subtitle("");
           Away.start(ev.seconds || 30);
         } else if (ev.type === "error") {
-          typer.skip();
-          if (row && !text) row.remove();
-          if (row) row.querySelector(".text").classList.remove("cursor");
+          typer.skip(); dropEmpty();
           if (viewerRow) setStatus(viewerRow, "undelivered");
           addMessage({ role: "service", content: ev.text || "Стрим лагает…" });
           subtitle("");
@@ -260,8 +274,7 @@
       typer.skip();
       if (gen !== state.gen) return false;
       if (viewerRow) setStatus(viewerRow, "undelivered");
-      if (row && !text) row.remove();
-      if (row) row.querySelector(".text").classList.remove("cursor");
+      dropEmpty();
       addMessage({ role: "service", content: "Нет связи со стримом. Напиши ещё раз чуть позже." });
       scene().setLag(true); $("#lag").hidden = false;
       return false;

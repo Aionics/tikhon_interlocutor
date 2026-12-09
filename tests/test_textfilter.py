@@ -15,8 +15,8 @@ def test_greeting_removed_only_when_asked():
 def test_length_limit_whole_sentences():
     t = "Раз. Два! Три? Четыре… Пять. Шесть."
     assert clean_text(t, "short") == "Раз."
-    assert clean_text(t, "medium") == "Раз. Два! Три?"
-    assert clean_text(t, "long") == "Раз. Два! Три? Четыре… Пять."
+    assert clean_text(t, "medium") == "Раз. Два!"
+    assert clean_text(t, "long") == "Раз. Два! Три?"
 
 
 def test_streaming_matches_full_and_stops_early():
@@ -30,7 +30,7 @@ def test_streaming_matches_full_and_stops_early():
             yield c
 
     out = "".join(stream_sentences(gen(), "medium"))
-    assert out == clean_text(text, "medium") == "Первое предложение. Второе, подлиннее! Третье?"
+    assert out == clean_text(text, "medium") == "Первое предложение. Второе, подлиннее!"
     assert len(consumed) < len(chunks)       # дальше не читаем, модель можно не ждать
 
 
@@ -40,7 +40,7 @@ def test_only_directions_gives_empty():
 
 def test_adversarial_from_validation():
     assert clean_text("Т.е. так. Да.", "short") == "Т.е. так."
-    assert clean_text("Это, т.е. сарай. Крыша кривая. Зато своя.", "medium") == "Это, т.е. сарай. Крыша кривая. Зато своя."
+    assert clean_text("Это, т.е. сарай. Крыша кривая. Зато своя.", "medium") == "Это, т.е. сарай. Крыша кривая."
     assert clean_text("Ул. Ленина, д. 5. Там живу. Хорошо.", "short") == "Ул. Ленина, д. 5."
     assert clean_text("Ну... не знаю. Может, да.", "short") == "Ну... не знаю."
     assert clean_text("«Стой.» И пошёл.", "long") == "«Стой.» И пошёл."
