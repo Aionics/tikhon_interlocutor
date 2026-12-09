@@ -54,6 +54,8 @@ def _split(text: str) -> tuple[list[str], str]:
     return out, text[start:]
 
 
+SECRET_RE = re.compile(r"домов|нечист|колдов|волшебств|маги[яюи]|чар[ыа]", re.I)
+
 _ASSISTANT = re.compile(
     r"если[^.!?]{0,25}понадоб|если[^.!?]{0,15}нужно,? пиши|дай(те)? (мне )?знать|помогу,? чем смогу"
     r"|советую (заглянуть|обратиться|посмотреть)"
@@ -90,12 +92,12 @@ def split_sentences(text: str) -> list[str]:
     return [p for p in done + [tail.strip()] if p]
 
 
-def clean_text(text: str, length: str = "medium", strip_greeting: bool = False) -> str:
-    return "".join(stream_sentences([text], length, strip_greeting)).strip()
+def clean_text(text: str, length: str = "medium", strip_greeting: bool = False, keep_secret: bool = False) -> str:
+    return "".join(stream_sentences([text], length, strip_greeting, keep_secret)).strip()
 
 
 def stream_sentences(chunks: Iterable[str], length: str = "medium",
-                     strip_greeting: bool = False) -> Iterator[str]:
+                     strip_greeting: bool = False, keep_secret: bool = False) -> Iterator[str]:
     """Принимает куски текста от модели, отдаёт очищенные целые предложения (с пробелом)."""
     limit = MAX_SENTENCES.get(length, 3)
     buf = ""
@@ -105,6 +107,8 @@ def stream_sentences(chunks: Iterable[str], length: str = "medium",
     def emit(raw: str):
         nonlocal emitted, first
         s = clean_sentence(raw, strip_greeting=strip_greeting and first)
+        if s and keep_secret and SECRET_RE.search(s):
+            s = ""     # о домовом не спрашивали: фразу, где он себя выдал, зритель не увидит
         if s:
             first = False
             emitted += 1

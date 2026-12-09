@@ -45,6 +45,7 @@ class PromptContext:
     recalled: list[str] = field(default_factory=list)
     news: dict | None = None
     topic_hint: str = ""
+    secret_ok: bool = False     # зритель спросил про домового: слово можно, фильтр тайны выключен
     history: list[dict] = field(default_factory=list)  # [{"role": "viewer"|"tikhon", "content": str}]
 
 
