@@ -114,16 +114,31 @@
   }
 
   // --- печать по буквам -------------------------------------------------
-  // Ответ приходит быстро, а Тихон «печатает» его по одной букве: паузы на знаках, бормотание на гласных.
+  // Ответ приходит быстро, а Тихон «печатает» его по одной букве с живым ритмом:
+  // своя скорость на каждую реплику (бодрый быстрее, сонный медленнее), разный темп по словам,
+  // длинные слова медленнее, иногда заминка «подумать», паузы на знаках. Бормотание в такт.
   function makeTyper(gen, onText) {
     let target = "", shown = 0, timer = null, startAt = 0, started = false, waiters = [];
-    const delayFor = (ch) => {
-      if (".!?…".includes(ch)) return 380 + Math.random() * 200;
-      if (",;:—".includes(ch)) return 170 + Math.random() * 80;
-      if (ch === " ") return 25;
-      return 38 + Math.random() * 30;          // ~20 знаков в секунду, неровно, как живой
+    const energy = (window.Scene && window.Scene.state && window.Scene.state.energy) || 0;
+    const baseCps = (15 + Math.random() * 8) * (1 + 0.25 * energy);    // знаков в секунду на эту реплику
+    let wordMul = 1;
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    function nextWord() {
+      const rest = target.slice(shown);
+      const len = (rest.match(/^[^\s]+/) || [""])[0].length;
+      wordMul = rnd(0.7, 1.35) * (len > 8 ? 1.25 : 1);                  // длинное слово печатает медленнее
+      return Math.random() < 0.07 ? rnd(350, 900) : 0;                   // изредка задумался
+    }
+    function delayFor(ch) {
+      if (".!?…".includes(ch)) return rnd(380, 650);
+      if (",;:—".includes(ch)) return rnd(160, 280);
+      if (ch === " ") return rnd(30, 90) + nextWord();
+      return (1000 / baseCps) * wordMul * rnd(0.6, 1.5);                 // каждая буква чуть неровно
+    }
+    const done = () => {
+      if (window.Voice) window.Voice.end();
+      waiters.forEach((w) => w()); waiters = [];
     };
-    const done = () => { waiters.forEach((w) => w()); waiters = []; };
     function tick() {
       timer = null;
       if (gen !== state.gen) { done(); return; }
@@ -131,6 +146,8 @@
         const wait = startAt - Date.now();
         if (wait > 0) { timer = setTimeout(tick, wait); return; }
         started = true; scene().setReading(false); scene().setTalking(true);
+        if (window.Voice) window.Voice.begin();
+        nextWord();
       }
       if (shown >= target.length) { scene().setTalking(false); done(); return; }
       const ch = target[shown++];
