@@ -20,7 +20,7 @@ TOPIC_NAMES = {"game": "игра", "life": "жизнь и друзья", "news":
 LENGTHS = ["short", "medium", "long"]
 
 DEFAULTS: dict = {
-    "silence_p": 0.11,  # вероятность реплики на каждом 5-секундном броске; среднее ожидание 5/p ≈ 45 с
+    "silence_p": 0.11,  # вероятность реплики на каждом 15-секундном броске; среднее ожидание 15/p ≈ 2,3 мин
     "length": {"short": 0.30, "medium": 0.55, "long": 0.15},
     "topics": {"game": 0.45, "life": 0.25, "news": 0.12, "memories": 0.12, "ai": 0.06},
     "old_words": 0.5,
@@ -166,7 +166,7 @@ def sample_length(params: dict, rng: random.Random | None = None) -> str:
     return rng.choices(LENGTHS, weights=w)[0] if sum(w) > 0 else "medium"
 
 
-def mean_silence_seconds(params: dict, roll_every: float = 5.0) -> float:
+def mean_silence_seconds(params: dict, roll_every: float = 15.0) -> float:
     return roll_every / params["silence_p"]
 
 
