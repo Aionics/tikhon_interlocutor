@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Iterable, Iterator
 
-MAX_SENTENCES = {"short": 1, "medium": 3, "long": 5}
+MAX_SENTENCES = {"short": 1, "medium": 2, "long": 3}
 
 _PAREN = re.compile(r"\s*(\([^()]{0,160}\)|\[[^\[\]]{0,160}\])")
 _STARS = re.compile(r"\s*(\*[^*]{1,120}\*|(?<!\w)_[^_]{1,120}_(?!\w))")

@@ -103,7 +103,7 @@ def test_length_cut_by_whole_sentence_and_no_model_links(tmp_path):
     params["length"] = {"short": 0.0, "medium": 0.0, "long": 1.0}
     db.save_adaptation(vid, params, [])
     content = run(t.reply(vid, "ещё"))[-1]["message"]["content"]
-    assert "http" not in content and content.endswith("Пять.")
+    assert "http" not in content and content.endswith("Три.")
 
 
 def test_empty_reply_regenerated_once(tmp_path):
