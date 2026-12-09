@@ -101,7 +101,7 @@
       const v = ALIAS[ch] || ch;
       if (F[v]) vowel(v);
       else if (/[а-яa-z]/.test(ch)) consonant(ch);
-      else if (ch === " ") { voice.gain.setTargetAtTime(0.55, c.currentTime, 0.02); }   // между словами приседает
+      else if (ch === " ") to(voice.gain, 0, 0.012);                                     // между словами замолкает
       else if (",;:—–".includes(ch)) to(voice.gain, 0, 0.03);                            // короткая пауза
       else if (".!?…".includes(ch)) phraseEnd(ch);
     },
