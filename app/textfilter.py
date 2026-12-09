@@ -36,8 +36,10 @@ def _is_boundary(text: str, m: re.Match) -> bool:
         return False
     if punct.startswith(".") and not punct.startswith("..."):
         word = re.search(r"([\w.]+)$", text[:m.start()])
-        w = (word.group(1) if word else "").lower()
-        if w in ABBREV or (len(w) == 1 and w.isalpha()) or re.fullmatch(r"\d+", w) and len(w) <= 2 and nxt.isdigit():
+        raw = word.group(1) if word else ""
+        w = raw.lower()
+        # одиночная заглавная — инициал («А. С. Пушкин»); «я.», «и.» — обычные слова в конце фразы
+        if w in ABBREV or (len(raw) == 1 and raw.isupper()) or re.fullmatch(r"\d+", w) and len(w) <= 2 and nxt.isdigit():
             return False
     return True
 
@@ -53,7 +55,8 @@ def _split(text: str) -> tuple[list[str], str]:
 
 
 _ASSISTANT = re.compile(
-    r"если (что-нибудь|что-то|что|тебе что-нибудь|тебе что-то) (ещё )?понадоб|дай(те)? (мне )?знать|помогу,? чем смогу"
+    r"если[^.!?]{0,25}понадоб|если[^.!?]{0,15}нужно,? пиши|дай(те)? (мне )?знать|помогу,? чем смогу"
+    r"|советую (заглянуть|обратиться|посмотреть)"
     r"|\bобращайся\b|^удач(и|ной|ного)\b[^.!?]{0,30}[.!?]*$|надеюсь, тебе (понравится|будет интересно)"
     r"|спасибо, что (поделил|рассказал)", re.I)
 
@@ -120,7 +123,9 @@ def stream_sentences(chunks: Iterable[str], length: str = "medium",
                 yield out
         if emitted >= limit:
             return
-    if buf.strip() and emitted < limit:
+    tail = buf.strip()
+    # хвост без знака конца обрублен лимитом токенов: если что-то уже сказано, его не показываем
+    if tail and emitted < limit and (emitted == 0 or tail[-1] in ".!?…»\""):
         out = emit(buf)
         if out:
             # незаконченное предложение без точки оставляем как есть, если оно не обрублено

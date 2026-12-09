@@ -270,3 +270,9 @@ def test_state_has_year_and_stream_age(tmp_path):
     db, llm, t, vid = make(tmp_path, analysis={})
     run(t.reply(vid, "привет"))
     assert "года," in _task(llm) and "стримишь уже" in _task(llm)
+
+
+def test_soft_question_with_chestnoe_slovo_is_soft(tmp_path):
+    db, llm, t, vid = make(tmp_path, analysis={"asks_domovoy": "soft"})
+    run(t.reply(vid, "Ты прям как домовой, честное слово. Ты домовой?"))
+    assert "Не признавайся" in _task(llm)

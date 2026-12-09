@@ -54,3 +54,11 @@ def test_assistant_phrases_removed():
     out = clean_text("Сарай строю. Если что-нибудь понадобится, дай знать. Удачной подготовки!", "long", True)
     assert out == "Сарай строю."
     assert clean_text("Удачно вышло, гляжу.", "long", True) == "Удачно вышло, гляжу."
+
+
+def test_cut_tail_dropped_after_full_sentence():
+    assert "".join(stream_sentences(iter(["Собираю ресурсы. А Барон опять на"]), "long", False)) == "Собираю ресурсы."
+
+
+def test_more_assistant_variants():
+    assert clean_text("Не знаю я. Если понадобится что‑нибудь конкретное, советую заглянуть в ресурс.", "long", True) == "Не знаю я."
