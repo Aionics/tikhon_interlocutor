@@ -276,3 +276,28 @@ def test_soft_question_with_chestnoe_slovo_is_soft(tmp_path):
     db, llm, t, vid = make(tmp_path, analysis={"asks_domovoy": "soft"})
     run(t.reply(vid, "Ты прям как домовой, честное слово. Ты домовой?"))
     assert "Не признавайся" in _task(llm)
+
+
+def test_rate_limit_sends_tikhon_for_tea(tmp_path):
+    from app.engine import AWAY_TEXT
+    from app.llm import RateLimited
+
+    class Limited(FakeLLM):
+        def stream(self, *a, **k):
+            raise RateLimited("429", 40)
+            yield ""
+    db, _, t, vid = make(tmp_path)
+    t.llm = Limited()
+    ev = run(t.reply(vid, "привет"))
+    assert ev[-1]["type"] == "away" and ev[-1]["seconds"] == 40
+    assert ev[-1]["text"] == AWAY_TEXT
+    assert db.recent_messages(vid, 5)[0]["status"] == "undelivered"
+    assert t.state(vid)["away_seconds"] == 40
+    # пока он за чаем, модель не дёргаем и сам он не заговаривает
+    t.llm = FakeLLM()
+    ev = run(t.reply(vid, "ты тут?"))
+    assert ev[-1]["type"] == "away" and t.llm.calls == []
+    assert t.idle(vid, force=True) is None
+    # вернулся
+    t.clock.advance(41)
+    assert run(t.reply(vid, "ну что?"))[-1]["type"] == "done"

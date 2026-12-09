@@ -113,6 +113,30 @@
     if (hold) state.subTimer = setTimeout(() => subs.classList.remove("show"), hold);
   }
 
+  // --- «ушёл за чаем»: упёрлись в лимит модели --------------------------
+  // Пустая комната и надпись, обратный отсчёт; пока он не вернулся, молчим.
+  const Away = window.Away = (() => {
+    let until = 0, timer = null;
+    const tick = () => {
+      const left = Math.ceil((until - Date.now()) / 1000);
+      if (left <= 0) {
+        clearInterval(timer); timer = null;
+        $("#away").hidden = true; scene().setAway(false);
+        return;
+      }
+      $("#away-left").textContent = `вернётся через ${left} с`;
+    };
+    return {
+      start(seconds) {
+        until = Math.max(until, Date.now() + seconds * 1000);
+        $("#away").hidden = false; scene().setAway(true);
+        if (!timer) timer = setInterval(tick, 1000);
+        tick();
+      },
+      get on() { return Date.now() < until; },
+    };
+  })();
+
   // --- печать по буквам -------------------------------------------------
   // Ответ приходит быстро, а Тихон «печатает» его по одной букве с живым ритмом:
   // своя скорость на каждую реплику (бодрый быстрее, сонный медленнее), разный темп по словам,
@@ -214,6 +238,13 @@
             scene().pushChat("ded_tikhon", m.content);
             scrollDown();
           });
+        } else if (ev.type === "away") {
+          typer.skip();
+          if (row && !text) row.remove();
+          if (viewerRow) setStatus(viewerRow, "undelivered");
+          addMessage({ role: "service", content: ev.text });
+          typingLine(""); subtitle("");
+          Away.start(ev.seconds || 30);
         } else if (ev.type === "error") {
           typer.skip();
           if (row && !text) row.remove();
@@ -246,7 +277,7 @@
   function startRolls() {
     clearInterval(state.rollTimer);
     state.rollTimer = setInterval(async () => {
-      if (!state.viewer || state.busy || document.hidden) return;
+      if (!state.viewer || state.busy || document.hidden || Away.on) return;
       try { await runTurn(`/api/viewers/${state.viewer.id}/idle`, null, null); } catch (_) { /* тишина */ }
     }, ROLL_MS);
   }

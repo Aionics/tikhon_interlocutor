@@ -18,12 +18,13 @@
   const BODY = { x: 164, y: 96, size: 681 };
 
   const chatLines = [];
-  const st = { pose: "normal", reading: false, talking: false, lag: false, energy: 0, valence: 0.1, game: "", t: 0 };
+  const st = { pose: "normal", reading: false, talking: false, lag: false, away: false, energy: 0, valence: 0.1, game: "", t: 0 };
   const api = {
     setPose(p) { st.pose = POSES.includes(p) ? p : "normal"; },
     setReading(on) { st.reading = !!on; },
     setTalking(on) { st.talking = !!on; },
     setLag(on) { st.lag = !!on; root.classList.toggle("lagging", st.lag); },
+    setAway(on) { st.away = !!on; },
     pushChat(nick, text) {
       if (!text) return;
       chatLines.push({ nick: nick || "", text });
@@ -278,6 +279,7 @@
       try {
         const s = await (await fetch("/api/scene")).json();
         st.energy = s.energy; st.valence = s.valence; st.game = s.game;
+        if (s.away_seconds > 0 && window.Away) window.Away.start(s.away_seconds);
         if (!st.talking && !st.reading) st.pose = s.pose;
       } catch (_) { /* сцена живёт и без сервера */ }
     }
@@ -312,6 +314,10 @@
         else if (shownPose === "happy") { poseFilter.brightness(1.08, true); poseFilter.saturate(0.15, true); }
         else if (shownPose === "sleepy") { poseFilter.brightness(0.8, true); }
       }
+
+      // ушёл за чаем: пустое кресло, кружку унёс с собой
+      tikhon.visible = !st.away;
+      mug.visible = mugShadow.visible = steam.visible = !st.away;
 
       // дыхание, движения, чтение, речь
       const sleepy = shownPose === "sleepy";

@@ -31,7 +31,7 @@ from typing import Iterator
 from .adaptation import BOUNDS, DEFAULTS, KNOWN_SIGNALS, TOPIC_NAMES, TOPICS, Adaptation, sample_length, style_notes
 from .clock import Clock, human_datetime, human_elapsed, stream_age
 from .db import Database
-from .llm import LLMClient, LLMError
+from .llm import LLMClient, LLMError, RateLimited
 from .memory import Memory
 from .mood import MoodEngine, describe, pose
 from .news import NewsService, news_card
@@ -46,6 +46,7 @@ HISTORY_MESSAGES = 10
 MAX_SILENCE_SECONDS = 120        # страховка: не дольше ~2 минут тишины
 LONG_ABSENCE_SECONDS = 3 * 86400
 LAG_TEXT = "Стрим лагает… переподключаюсь. Напиши ещё раз чуть позже."
+AWAY_TEXT = "Тихон ушёл за чаем. Скоро вернётся, напиши ему чуть позже."
 TONES = {"thanks": "viewer_thanks", "praise": "viewer_praise", "rude": "viewer_rude",
          "sad": "viewer_sad", "happy": "viewer_happy"}
 
@@ -129,6 +130,7 @@ class Tikhon:
         self.locks: dict[int, threading.Lock] = {}
         self.visits: dict[int, int] = {}
         self.last_activity: dict[int, float] = {}
+        self.away_until = 0.0           # упёрлись в лимит модели: Тихон «ушёл за чаем» до этого момента
 
     def _lock(self, viewer_id: int) -> threading.Lock:
         return self.locks.setdefault(viewer_id, threading.Lock())
@@ -190,8 +192,22 @@ class Tikhon:
                 yield {"type": "token", "text": text}
         yield {"type": "_text", "text": text}
 
+    def away_left(self) -> float:
+        return max(0.0, self.away_until - self.clock.now())
+
+    def _away(self, viewer_id: int, failed_message_id: int | None, retry_after: float | None = None) -> Iterator[dict]:
+        if retry_after:
+            self.away_until = max(self.away_until, self.clock.now() + retry_after)
+        if failed_message_id is not None:
+            self.db.set_message_status(failed_message_id, "undelivered")
+        self.db.add_message(viewer_id, "service", AWAY_TEXT, kind="away")
+        yield {"type": "away", "text": AWAY_TEXT, "seconds": round(self.away_left()), "message_id": failed_message_id}
+
     def _speak(self, viewer_id: int, ctx: PromptContext, kind: str, strip_greeting: bool,
                news_item: dict | None = None, failed_message_id: int | None = None) -> Iterator[dict]:
+        if self.away_left() > 0:
+            yield from self._away(viewer_id, failed_message_id)
+            return
         yield {"type": "status", "state": "typing"}
         text = ""
         try:
@@ -200,6 +216,10 @@ class Tikhon:
                     text = ev["text"]
                 else:
                     yield ev
+        except RateLimited as exc:
+            log.warning("rate limited for %.0fs: %s", exc.retry_after, exc)
+            yield from self._away(viewer_id, failed_message_id, exc.retry_after)
+            return
         except Exception as exc:  # LLMError и всё неожиданное: зритель видит «лаг», сообщение помечено
             log.warning("model failed: %s", exc)
             yield from self._fail(viewer_id, failed_message_id)
@@ -253,6 +273,9 @@ class Tikhon:
             mid = self.db.add_message(viewer_id, "viewer", text)        # шаг 1: до модели
             self.last_activity[viewer_id] = self.clock.now()
             yield {"type": "status", "state": "reading", "message_id": mid}
+            if self.away_left() > 0:                                    # за чаем: модель не дёргаем
+                yield from self._away(viewer_id, mid)
+                return
             analysis = self._analyze(viewer_id, mid, text)              # шаг 2
             news_item = None
             if analysis is None and explicit_signals(None, text):
@@ -314,6 +337,8 @@ class Tikhon:
         if viewer_id not in self.last_activity:      # после перезапуска сервера отсчёт с этого момента
             self.last_activity[viewer_id] = now
         silent_for = now - self.last_activity[viewer_id]
+        if self.away_left() > 0:
+            return None                              # за чаем молчит
         if not force and silent_for < MAX_SILENCE_SECONDS and not should_speak(params, self.rng):
             return None
         return self._idle_speak(viewer_id)
@@ -355,6 +380,10 @@ class Tikhon:
                                 max_tokens=300, temperature=0.1, json_mode=True)
             data = json.loads(re.sub(r"^```(json)?|```$", "", raw.strip()).strip())
             return data if isinstance(data, dict) else None
+        except RateLimited as exc:
+            self.away_until = max(self.away_until, self.clock.now() + exc.retry_after)
+            log.warning("analysis rate limited: %s", exc)
+            return None
         except (LLMError, ValueError) as exc:
             log.warning("analysis failed, replying without state update: %s", exc)
             return None
@@ -422,6 +451,7 @@ class Tikhon:
         m = self.mood.current()
         return {
             "mood": {"energy": round(m.energy, 3), "valence": round(m.valence, 3), "text": describe(m), "pose": pose(m)},
+            "away_seconds": round(self.away_left()),
             "adaptation": self.adaptation.get(viewer_id),
             "defaults": DEFAULTS,
             "bounds": {k: list(v) for k, v in BOUNDS.items()},

@@ -23,6 +23,22 @@ class LLMError(RuntimeError):
     """Модель недоступна или вернула ошибку после всех повторов."""
 
 
+class RateLimited(LLMError):
+    """Упёрлись в лимит провайдера (429). Повтор сразу бесполезен, ждать retry_after секунд."""
+
+    def __init__(self, msg: str, retry_after: float):
+        super().__init__(msg)
+        self.retry_after = retry_after
+
+
+def _retry_after(e: Exception) -> float:
+    try:
+        v = float(e.response.headers.get("retry-after"))   # type: ignore[attr-defined]
+    except Exception:
+        v = 30.0
+    return max(10.0, min(120.0, v))
+
+
 # Ошибки, которые повтором не исправить (неверный ключ, плохой запрос).
 _NO_RETRY = (openai.AuthenticationError, openai.PermissionDeniedError, openai.BadRequestError,
              openai.NotFoundError)
@@ -72,6 +88,8 @@ class LLMClient:
             except Exception as e:  # сеть, таймаут, 5xx, 401 ...
                 last = e
                 log.warning("Модель не ответила (попытка %d): %s", attempt + 1, e)
+                if isinstance(e, openai.RateLimitError):
+                    raise RateLimited(f"Лимит модели: {e}", _retry_after(e)) from e
                 if isinstance(e, _NO_RETRY):
                     break
                 if attempt < self.retries:
@@ -98,6 +116,8 @@ class LLMClient:
             except Exception as e:
                 last = e
                 log.warning("Стрим модели оборвался (попытка %d): %s", attempt + 1, e)
+                if isinstance(e, openai.RateLimitError) and not got_any:
+                    raise RateLimited(f"Лимит модели: {e}", _retry_after(e)) from e
                 if got_any:  # часть ответа уже ушла зрителю — повтор дал бы дубль
                     raise LLMError(f"Ответ модели оборвался: {e}") from e
                 if isinstance(e, _NO_RETRY):
