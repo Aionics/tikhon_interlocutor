@@ -17,6 +17,7 @@
   const ALIAS = { "я": "а", "ё": "о", "ю": "у" };
   const HISS = "сшщчцфхзж";            // шипящие и свистящие: шум
   const BASE_F0 = 78;                   // низкий голос
+  const VOLUME = 0.22;                  // общая громкость бормотания
 
   let c = null, src = null, vib = null, vibGain = null, filters = [], voice = null, noiseGain = null, master = null;
   let talking = false, f0 = BASE_F0;
@@ -25,7 +26,7 @@
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
     c = new AC();
-    master = c.createGain(); master.gain.value = enabled ? 0.5 : 0;
+    master = c.createGain(); master.gain.value = enabled ? VOLUME : 0;
     const out = c.createBiquadFilter(); out.type = "lowpass"; out.frequency.value = 3200;   // глуховато, «сквозь бороду»
     master.connect(out).connect(c.destination);
 
@@ -108,7 +109,7 @@
     toggle() {
       enabled = !enabled; localStorage.setItem(KEY, enabled ? "on" : "off");
       if (enabled) unlock();
-      if (master) master.gain.setTargetAtTime(enabled ? 0.5 : 0, c.currentTime, 0.05);
+      if (master) master.gain.setTargetAtTime(enabled ? VOLUME : 0, c.currentTime, 0.05);
       return enabled;
     },
   };
