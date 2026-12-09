@@ -156,7 +156,7 @@
     function delayFor(ch) {
       if (".!?…".includes(ch)) return rnd(450, 800);
       if (",;:—".includes(ch)) return rnd(200, 340);
-      if (ch === " ") return rnd(30, 90) + nextWord();
+      if (ch === " ") return rnd(70, 140) + nextWord();     // пауза между словами слышна
       return (1000 / baseCps) * wordMul * rnd(0.6, 1.5);                 // каждая буква чуть неровно
     }
     const done = () => {
