@@ -48,3 +48,17 @@ def test_adversarial_from_validation():
     assert clean_text("Ну [вздыхает] ладно _тихо_ всё.", "long") == "Ну ладно всё."
     assert clean_text("Здорово, что ты пришёл.", "long", strip_greeting=True) == "Здорово, что ты пришёл."
     assert clean_text("Глянь на evil.com/path и t.me/chan, там [тут](https://x.ru).", "long") == "Глянь на и, там тут."
+
+
+def test_assistant_phrases_removed():
+    out = clean_text("Сарай строю. Если что-нибудь понадобится, дай знать. Удачной подготовки!", "long", True)
+    assert out == "Сарай строю."
+    assert clean_text("Удачно вышло, гляжу.", "long", True) == "Удачно вышло, гляжу."
+
+
+def test_cut_tail_dropped_after_full_sentence():
+    assert "".join(stream_sentences(iter(["Собираю ресурсы. А Барон опять на"]), "long", False)) == "Собираю ресурсы."
+
+
+def test_more_assistant_variants():
+    assert clean_text("Не знаю я. Если понадобится что‑нибудь конкретное, советую заглянуть в ресурс.", "long", True) == "Не знаю я."

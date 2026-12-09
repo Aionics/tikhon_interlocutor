@@ -49,6 +49,8 @@ class LLMClient:
         )
 
     def _kwargs(self, messages: list[dict], max_tokens: int, temperature: float, json_mode: bool) -> dict[str, Any]:
+        if self.reasoning_effort and self.reasoning_effort != "none":
+            max_tokens += 400   # модели с размышлениями (gpt-oss) тратят часть лимита на мысли
         kw: dict[str, Any] = dict(model=self.model, messages=messages, max_tokens=max_tokens, temperature=temperature)
         if self.reasoning_effort:
             kw["extra_body"] = {"reasoning_effort": self.reasoning_effort}

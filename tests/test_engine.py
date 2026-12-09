@@ -234,3 +234,45 @@ def test_style_signal_not_taken_from_history(tmp_path):
     assert db.adaptation_log(vid) == []
     run(t.reply(vid, "отвечай покороче"))
     assert db.adaptation_log(vid)
+
+
+def _task(llm):
+    return llm.calls[-1][1][-1]["content"]
+
+
+def test_domovoy_soft_then_hard(tmp_path):
+    db, llm, t, vid = make(tmp_path, analysis={"asks_domovoy": "soft"})
+    run(t.reply(vid, "Ты прям как домовой. Ты домовой?"))
+    assert "Не признавайся" in _task(llm)
+    llm.analysis = {}
+    run(t.reply(vid, "Ну скажи, ты домовой?"))          # повтор после уклонения
+    assert "Признайся" in _task(llm)
+
+
+def test_domovoy_hard_by_wording_and_none(tmp_path):
+    db, llm, t, vid = make(tmp_path, analysis={})
+    run(t.reply(vid, "Скажи честно и прямо: ты домовой?"))
+    assert "Признайся" in _task(llm)
+    run(t.reply(vid, "Что строишь?"))
+    assert "домов" not in _task(llm).split("[Задача]")[1]
+
+
+def test_sample_news_never_given_to_model(tmp_path):
+    db, llm, t, vid = make(tmp_path, analysis={"asks_news": True})
+    db.upsert_news([{"guid": "s1", "source": "пример", "title": "Почистили пруды", "link": "https://x", "summary": ""}],
+                   is_sample=True)
+    done = run(t.reply(vid, "Что нового в Москве?"))[-1]
+    assert done["message"]["news"] is None
+    assert "Почистили пруды" not in _task(llm) and "не придумывай" in _task(llm)
+
+
+def test_state_has_year_and_stream_age(tmp_path):
+    db, llm, t, vid = make(tmp_path, analysis={})
+    run(t.reply(vid, "привет"))
+    assert "года," in _task(llm) and "стримишь уже" in _task(llm)
+
+
+def test_soft_question_with_chestnoe_slovo_is_soft(tmp_path):
+    db, llm, t, vid = make(tmp_path, analysis={"asks_domovoy": "soft"})
+    run(t.reply(vid, "Ты прям как домовой, честное слово. Ты домовой?"))
+    assert "Не признавайся" in _task(llm)
