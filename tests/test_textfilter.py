@@ -62,3 +62,10 @@ def test_cut_tail_dropped_after_full_sentence():
 
 def test_more_assistant_variants():
     assert clean_text("Не знаю я. Если понадобится что‑нибудь конкретное, советую заглянуть в ресурс.", "long", True) == "Не знаю я."
+
+
+def test_secret_sentence_dropped_only_when_asked_not():
+    t = "С весны двадцать четвёртого стримлю. Я всё тот же старый домовой, только в блоках. Зомби мешают."
+    assert clean_text(t, "long", True, keep_secret=True) == "С весны двадцать четвёртого стримлю. Зомби мешают."
+    assert "домовой" in clean_text(t, "long", True, keep_secret=False)
+    assert clean_text("Домашние дела, сам знаешь.", "long", True, keep_secret=True) == "Домашние дела, сам знаешь."
