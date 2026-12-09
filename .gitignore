@@ -19,3 +19,6 @@ models/
 Thumbs.db
 .idea/
 .vscode/
+
+# Черновики картинок
+assets/images/temp/

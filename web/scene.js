@@ -9,10 +9,13 @@
   const W = 1344, H = 756;                       // координаты исходного кадра
   const IMG = "/assets/images/";
   const POSES = ["normal", "happy", "gloomy", "sleepy", "reading"];
-  const SCREEN = [[766, 180], [1006, 186], [1004, 378], [768, 366]];   // углы экрана монитора: ЛВ, ПВ, ПН, ЛН
-  const CLOCK = { x: 585, y: 62, w: 132, h: 46 };
-  const LAMP = { x: 672, y: 228 };
-  const MUG = { x: 1046, y: 404 };
+  const SCREEN = [[762, 173], [1002, 185], [1002, 373], [762, 337]];   // углы экрана монитора: ЛВ, ПВ, ПН, ЛН
+  const CLOCK = { x: 540, y: 62, w: 132, h: 46 };
+  const LAMP = { x: 670, y: 222 };
+  const MUG = { x: 1080, y: 470 };                // низ кружки на столе (кружку рисует код)
+  // слои Тихона и кресла (квадратные PNG 1024×1024 из assets/images) ставятся в этот квадрат кадра;
+  // подобрано по исходному кадру, см. tools/compose_frame.py
+  const BODY = { x: 164, y: 96, size: 681 };
 
   const chatLines = [];
   const st = { pose: "normal", reading: false, talking: false, lag: false, energy: 0, valence: 0.1, game: "", t: 0 };
@@ -31,7 +34,8 @@
   window.Scene = api;
 
   // статичный кадр на случай, если PixiJS не загрузится
-  root.style.background = `#000 url(${IMG}1.jpeg) center/cover no-repeat`;
+  const STATIC = "/img/frame.jpg";
+  root.style.background = `#000 url(${STATIC}) center/cover no-repeat`;
   if (!window.PIXI) return;
   const P = window.PIXI;
 
@@ -128,11 +132,14 @@
     const firstOf = async (...urls) => { for (const u of urls) { const t = await tryLoad(u); if (t) return t; } return null; };
     const bgTex = await firstOf(IMG + "bg_room_light.png", IMG + "bg_room_light.jpeg", IMG + "bg_room_light.jpg");
     const darkTex = await firstOf(IMG + "bg_room_dark.png", IMG + "bg_room_dark.jpeg", IMG + "bg_room_dark.jpg");
+    // позы: tikhon_<поза>.png с прозрачностью, квадрат 1024 (ставится в BODY);
+    // кресло делится на сиденье (под Тихоном) и спинку (перед ним, камера сзади)
     const poseTex = {};
-    // позы: вырезанные PNG с прозрачностью (tools/cut_tikhon.py делает их из полных кадров)
-    for (const p of POSES) poseTex[p] = await firstOf(`/img/tikhon_${p}.png`, `${IMG}tikhon_${p}_cut.png`);
-    if (!bgTex || !poseTex.normal) { root.style.background = `#000 url(${IMG}1.jpeg) center/cover no-repeat`; app.canvas.remove(); return; }
-    [bgTex, darkTex, ...Object.values(poseTex)].forEach((t) => { if (t) t.source.scaleMode = "nearest"; });
+    for (const p of POSES) poseTex[p] = await tryLoad(`${IMG}tikhon_${p}.png`);
+    const seatTex = await tryLoad(IMG + "chair_bottom.png");
+    const backTex = await tryLoad(IMG + "chair_top.png");
+    if (!bgTex || !poseTex.normal) { root.style.background = `#000 url(${STATIC}) center/cover no-repeat`; app.canvas.remove(); return; }
+    [bgTex, darkTex, seatTex, backTex, ...Object.values(poseTex)].forEach((t) => { if (t) t.source.scaleMode = "linear"; });
 
     const world = new P.Container();
     app.stage.addChild(world);
@@ -182,10 +189,12 @@
 
     // Тихон
     const tikhon = new P.Container();
-    const pivot = { x: 470, y: 756 };          // низ кресла: дыхание от него
+    const place = (spr) => { spr.position.set(BODY.x, BODY.y); spr.width = spr.height = BODY.size; return spr; };
+    if (seatTex) world.addChild(place(new P.Sprite(seatTex)));
+    const pivot = { x: 470, y: 640 };          // сиденье: дыхание от него
     tikhon.pivot.set(pivot.x, pivot.y); tikhon.position.set(pivot.x, pivot.y);
-    const bodyA = fit(new P.Sprite(poseTex.normal));
-    const bodyB = fit(new P.Sprite(poseTex.normal));
+    const bodyA = place(new P.Sprite(poseTex.normal));
+    const bodyB = place(new P.Sprite(poseTex.normal));
     bodyB.alpha = 0;
     tikhon.addChild(bodyA, bodyB);
     const poseFilter = new P.ColorMatrixFilter();
@@ -206,6 +215,7 @@
     const wave = new P.DisplacementFilter({ sprite: noiseSprite, scale: 3 });
     tikhon.filters = [wave, poseFilter];
     world.addChild(tikhon);
+    if (backTex) world.addChild(place(new P.Sprite(backTex)));
     let shownPose = "normal", fade = 1;
 
     // свет лампы
@@ -220,13 +230,20 @@
     glow.blendMode = "add";
     world.addChild(glow);
 
-    // пар над кружкой
+    // кружка на столе и пар над ней
+    const mug = new P.Graphics()
+      .rect(MUG.x - 12, MUG.y - 22, 24, 22).fill({ color: 0xd9d2c3 })
+      .rect(MUG.x - 12, MUG.y - 22, 24, 4).fill({ color: 0x5a3a22 })
+      .rect(MUG.x + 12, MUG.y - 17, 7, 12).stroke({ color: 0xd9d2c3, width: 3 })
+      .rect(MUG.x - 12, MUG.y - 22, 24, 22).stroke({ color: 0x2a2018, width: 2 });
+    const mugShadow = new P.Graphics().ellipse(MUG.x + 2, MUG.y, 17, 4).fill({ color: 0x000000, alpha: 0.3 });
+    world.addChild(mugShadow, mug);
     const steam = new P.Container();
     world.addChild(steam);
     const puffs = [];
     function puff() {
       const s = new P.Graphics().circle(0, 0, 3 + Math.random() * 3).fill({ color: 0xffffff, alpha: 1 });
-      s.position.set(MUG.x + (Math.random() - 0.5) * 10, MUG.y);
+      s.position.set(MUG.x + (Math.random() - 0.5) * 10, MUG.y - 24);
       s.alpha = 0.0; s.vx = (Math.random() - 0.5) * 0.15; s.life = 0;
       steam.addChild(s); puffs.push(s);
     }
@@ -342,6 +359,6 @@
   })().catch((e) => {
     console.warn("Сцена PixiJS не запустилась, показываю статичный кадр:", e);
     root.querySelectorAll("canvas").forEach((c) => c.remove());
-    root.style.background = `#000 url(${IMG}1.jpeg) center/cover no-repeat`;
+    root.style.background = `#000 url(${STATIC}) center/cover no-repeat`;
   });
 })();
