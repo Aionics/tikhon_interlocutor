@@ -70,7 +70,7 @@ def test_pose_and_describe():
     assert pose(Mood(-0.6, 0.6, 0)) == "sleepy"
     assert pose(Mood(0.1, 0.1, 0)) == "normal"
     assert "ворчишь" in describe(Mood(0.0, -0.6, 0))
-    assert "сонный" in describe(Mood(-0.7, 0.0, 0))
+    assert "спать" in describe(Mood(-0.7, 0.0, 0))
 
 
 def test_energy_base_is_smooth():

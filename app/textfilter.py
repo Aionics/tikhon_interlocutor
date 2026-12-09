@@ -36,8 +36,10 @@ def _is_boundary(text: str, m: re.Match) -> bool:
         return False
     if punct.startswith(".") and not punct.startswith("..."):
         word = re.search(r"([\w.]+)$", text[:m.start()])
-        w = (word.group(1) if word else "").lower()
-        if w in ABBREV or (len(w) == 1 and w.isalpha()) or re.fullmatch(r"\d+", w) and len(w) <= 2 and nxt.isdigit():
+        raw = word.group(1) if word else ""
+        w = raw.lower()
+        # одиночная заглавная — инициал («А. С. Пушкин»); «я.», «и.» — обычные слова в конце фразы
+        if w in ABBREV or (len(raw) == 1 and raw.isupper()) or re.fullmatch(r"\d+", w) and len(w) <= 2 and nxt.isdigit():
             return False
     return True
 
@@ -50,6 +52,13 @@ def _split(text: str) -> tuple[list[str], str]:
             out.append(text[start:m.end()].strip())
             start = m.end()
     return out, text[start:]
+
+
+_ASSISTANT = re.compile(
+    r"если[^.!?]{0,25}понадоб|если[^.!?]{0,15}нужно,? пиши|дай(те)? (мне )?знать|помогу,? чем смогу"
+    r"|советую (заглянуть|обратиться|посмотреть)"
+    r"|\bобращайся\b|^удач(и|ной|ного)\b[^.!?]{0,30}[.!?]*$|надеюсь, тебе (понравится|будет интересно)"
+    r"|спасибо, что (поделил|рассказал)", re.I)
 
 
 def clean_sentence(s: str, *, strip_greeting: bool = False) -> str:
@@ -69,6 +78,9 @@ def clean_sentence(s: str, *, strip_greeting: bool = False) -> str:
     s = re.sub(r"\s{2,}", " ", s).strip(" \t\n-–—")
     if s and s[0].islower() and strip_greeting:
         s = s[0].upper() + s[1:]
+    # фразы ассистента Тихону не свойственны: такое предложение выкидываем целиком
+    if _ASSISTANT.search(s):
+        return ""
     # предложение из одних знаков препинания не нужно
     return s if re.search(r"\w", s) else ""
 
@@ -111,7 +123,9 @@ def stream_sentences(chunks: Iterable[str], length: str = "medium",
                 yield out
         if emitted >= limit:
             return
-    if buf.strip() and emitted < limit:
+    tail = buf.strip()
+    # хвост без знака конца обрублен лимитом токенов: если что-то уже сказано, его не показываем
+    if tail and emitted < limit and (emitted == 0 or tail[-1] in ".!?…»\""):
         out = emit(buf)
         if out:
             # незаконченное предложение без точки оставляем как есть, если оно не обрублено

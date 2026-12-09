@@ -77,8 +77,12 @@ def build_messages(ctx: PromptContext) -> list[dict]:
     state = [ctx.now_text and f"Сейчас: {ctx.now_text}", ctx.elapsed_text, ctx.mood_text]
     parts.append(_section("Твоё состояние", state))
     parts.append(_section("Стиль общения с этим зрителем", ctx.style_notes))
-    parts.append(_section(f"Что ты помнишь о зрителе {ctx.viewer_nick}".strip(), ctx.facts))
-    parts.append(_section("О чём стоит спросить зрителя", ctx.open_topics))
+    facts = list(ctx.facts) + (["больше ты о нём ничего не знаешь; если спросит о другом — честно скажи, что не помнишь"]
+                               if ctx.task == "reply" else [])
+    if ctx.task == "reply" and not ctx.facts:
+        facts = ["ты о нём пока ничего не знаешь; если спросит, помнишь ли что-то, — честно скажи, что не помнишь"]
+    parts.append(_section(f"Что ты помнишь о зрителе {ctx.viewer_nick}".strip(), facts))
+    parts.append(_section("О чём можно спросить зрителя (это твои вопросы к нему, а не факты о нём)", ctx.open_topics))
     parts.append(_section("Прошлые разговоры с ним", ctx.visit_summaries))
     parts.append(_section("Недавно в твоей жизни (это уже случилось, не противоречь этому)", ctx.chronicle))
     parts.append(_section("Вспомнилось из прошлых разговоров", ctx.recalled))
@@ -89,7 +93,7 @@ def build_messages(ctx: PromptContext) -> list[dict]:
                                n.get("summary") or ""]))
     task = TASKS.get(ctx.task, TASKS["reply"])
     if ctx.topic_hint:
-        task += f" Тема: {ctx.topic_hint}"
+        task += f" Тема: {ctx.topic_hint}" if ctx.task != "reply" else f" Важно: {ctx.topic_hint}"
     parts.append(f"[Задача]\n{task}")
     if ctx.task == "reply" and ctx.viewer_message:
         parts.append(f"[Зритель {ctx.viewer_nick} пишет в чат] {ctx.viewer_message}")
