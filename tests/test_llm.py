@@ -124,3 +124,22 @@ def test_no_retry_on_auth_error():
     with pytest.raises(LLMError):
         c.chat([{"role": "user", "content": "hi"}])
     assert calls["n"] == 1
+
+
+def test_rate_limit_is_not_retried_and_reports_wait():
+    import httpx, openai
+    from app.llm import LLMClient, RateLimited
+    from app.config import Settings
+    calls = []
+
+    def handler(req):
+        calls.append(1)
+        return httpx.Response(429, headers={"retry-after": "17"}, json={"error": {"message": "TPM"}})
+    client = LLMClient(Settings(llm_base_url="http://x/v1", llm_model="m"),
+                       http_client=httpx.Client(transport=httpx.MockTransport(handler)), backoff=0)
+    try:
+        client.chat([{"role": "user", "content": "hi"}])
+        assert False
+    except RateLimited as e:
+        assert e.retry_after == 17
+    assert len(calls) == 1
