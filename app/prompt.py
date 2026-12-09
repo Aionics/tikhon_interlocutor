@@ -19,10 +19,10 @@ LENGTHS = {
 }
 
 TASKS = {
-    "reply": "Ответь зрителю на его сообщение в чате.",
+    "reply": "Ответь зрителю на его последнее сообщение в чате. Если он спросил — сначала прямо ответь на вопрос.",
     "greeting": ("Зритель только что зашёл на стрим. Поздоровайся. Если вы уже знакомы, вспомни его. "
                  "Если с прошлого раза что-то произошло в твоей жизни, коротко расскажи об этом."),
-    "game_comment": "Зритель молчит. Коротко прокомментируй, что сейчас происходит у тебя в игре (Minecraft).",
+    "game_comment": "Зритель молчит. Коротко прокомментируй, что сейчас происходит у тебя в игре (Minecraft). Скажи что-то новое, не повторяй свои прошлые фразы.",
     "initiative": ("Зритель молчит. Ты сам заговариваешь, будто вдруг вспомнил кое-что: начни со слов "
                    "вроде «О, вспомнил…» или «Кстати…» и подними тему ниже."),
 }
@@ -65,7 +65,13 @@ def build_messages(ctx: PromptContext) -> list[dict]:
     for h in ctx.history:
         role = "assistant" if h["role"] == "tikhon" else "user"
         content = h["content"] if role == "assistant" else f"[Зритель {ctx.viewer_nick} пишет в чат] {h['content']}"
-        msgs.append({"role": role, "content": content})
+        # подряд идущие реплики одной стороны склеиваются, повторы выкидываются:
+        # маленькая модель путается в цепочках из нескольких assistant подряд
+        if msgs[-1]["role"] == role:
+            if content not in msgs[-1]["content"]:
+                msgs[-1]["content"] += "\n" + content
+        else:
+            msgs.append({"role": role, "content": content})
 
     parts: list[str] = []
     state = [ctx.now_text and f"Сейчас: {ctx.now_text}", ctx.elapsed_text, ctx.mood_text]
@@ -90,5 +96,9 @@ def build_messages(ctx: PromptContext) -> list[dict]:
     length_text, _ = length_settings(ctx.length)
     parts.append(REMINDER.format(length=length_text))
 
-    msgs.append({"role": "user", "content": "\n\n".join(p for p in parts if p)})
+    final = "\n\n".join(p for p in parts if p)
+    if msgs[-1]["role"] == "user":
+        msgs[-1]["content"] += "\n\n" + final
+    else:
+        msgs.append({"role": "user", "content": final})
     return msgs
