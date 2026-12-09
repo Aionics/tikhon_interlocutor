@@ -120,7 +120,7 @@
   function makeTyper(gen, onText) {
     let target = "", shown = 0, timer = null, startAt = 0, started = false, waiters = [];
     const energy = (window.Scene && window.Scene.state && window.Scene.state.energy) || 0;
-    const baseCps = (15 + Math.random() * 8) * (1 + 0.25 * energy);    // знаков в секунду на эту реплику
+    const baseCps = (11 + Math.random() * 6) * (1 + 0.25 * energy);    // знаков в секунду на эту реплику
     let wordMul = 1;
     const rnd = (a, b) => a + Math.random() * (b - a);
     function nextWord() {
@@ -130,8 +130,8 @@
       return Math.random() < 0.07 ? rnd(350, 900) : 0;                   // изредка задумался
     }
     function delayFor(ch) {
-      if (".!?…".includes(ch)) return rnd(380, 650);
-      if (",;:—".includes(ch)) return rnd(160, 280);
+      if (".!?…".includes(ch)) return rnd(450, 800);
+      if (",;:—".includes(ch)) return rnd(200, 340);
       if (ch === " ") return rnd(30, 90) + nextWord();
       return (1000 / baseCps) * wordMul * rnd(0.6, 1.5);                 // каждая буква чуть неровно
     }
