@@ -21,4 +21,4 @@ Thumbs.db
 .vscode/
 
 # Черновики картинок
-assets/images/temp/
+frontend/images/temp/
