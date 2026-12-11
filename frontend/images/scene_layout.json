@@ -1,0 +1,9 @@
+{
+  "comment": "Где что на фоне кадра (координаты исходного кадра 1344×756). Читают frontend/scripts/scene.js и scripts/build_static_frame.py.",
+  "frame": { "width": 1344, "height": 756 },
+  "body": { "x": 164, "y": 96, "size": 681, "comment": "квадрат для слоёв Тихона и кресла (PNG 1024×1024); подобран по исходному кадру docs/reference/tikhon-stream.png" },
+  "screen": [[762, 173], [1002, 185], [1002, 373], [762, 337]],
+  "clock": { "x": 540, "y": 62, "w": 132, "h": 46 },
+  "lamp": { "x": 670, "y": 222 },
+  "mug": { "x": 1080, "y": 470 }
+}
