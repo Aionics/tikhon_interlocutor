@@ -6,25 +6,21 @@
 - больше: мелкие бытовые события (примерно одно на 45 минут, не больше трёх);
 - больше 3 часов с прошлого шага сюжета: крупный шаг одного из сюжетов.
 
-Скелеты и развилки сюжетов написаны здесь. Исход развилки выбирает код по
-настроению и совету зрителя, записывает его и больше не меняет. Модель может
-дописать детали к событию (embellish), но факты события задаёт код.
+События и сюжеты с развилками лежат в character_texts/life_events.toml. Исход развилки
+выбирает код по настроению и совету зрителя, записывает его и больше не меняет.
 Каждое событие пишется в хронику и сдвигает настроение.
 """
 from __future__ import annotations
 
 import json
-import logging
 import random
-from datetime import datetime, timedelta
 from dataclasses import dataclass, field
-from typing import Callable
+from datetime import datetime, timedelta
 
-from backend.clock import Clock, MSK, human_elapsed
+from backend.character_texts import LIFE_EVENTS, MEMORY_LINES
+from backend.clock import MSK, human_elapsed
 from backend.storage.database import Database
 from backend.character.mood import MoodEngine
-
-log = logging.getLogger(__name__)
 
 QUIET_SECONDS = 10 * 60          # меньше этого: событий нет
 MINOR_EVERY_SECONDS = 45 * 60    # примерно одно мелкое событие на столько
@@ -54,62 +50,18 @@ class Plot:
     stages: list[Event | Fork] = field(default_factory=list)
 
 
-MINOR_POOL: list[Event] = [
-    Event("Валентина Петровна опять поставила на подоконник блюдце молока, «просто так». Я сделал вид, что не заметил.", 0.0, 0.08),
-    Event("Помог Гене сгрести листья у подъезда, потом пили чай у него в каморке.", -0.05, 0.08),
-    Event("Барон уронил с полки мою кружку. Не разбилась, но я ему всё высказал.", 0.03, -0.05),
-    Event("Ходил в «Пятёрочку», а там кассы самообслуживания. Пять минут спорил с автоматом про «неопознанный товар».", 0.0, -0.08),
-    Event("Гулял в Кузьминском парке, у пруда утки, кормил их батоном.", 0.05, 0.07),
-    Event("Лера починила мне микрофон, оказалось, штекер не до конца вставлен. Стыдно.", 0.0, 0.03),
-    Event("Чинил хозяйке капающий кран. Справился без всяких приложений.", 0.04, 0.08),
-    Event("Читал вечером Гоголя, «Старосветских помещиков». Расчувствовался.", -0.05, 0.05),
-    Event("Соседи сверху опять сверлили с утра.", 0.05, -0.07),
-    Event("Нашёл в шкафу старую варежку. Чуть не переехал в неё по привычке.", 0.0, 0.04),
-    Event("Валентина Петровна рассказывала про своих учеников, полчаса слушал.", -0.03, 0.05),
-    Event("Отключали горячую воду, грел в кастрюле, как в старые времена.", 0.0, -0.04),
-    Event("Барон спал у меня на коленях весь вечер, и я не смел пошевелиться.", -0.05, 0.06),
-    Event("Видел у метро рекламу умной колонки. Отвернулся.", 0.0, -0.06),
-    Event("Гена показывал фотографии своего станка, на котором раньше работал. Помолчали.", -0.03, -0.02),
-    Event("Испёк блины. Первый комом, остальные ничего.", 0.03, 0.07),
-    Event("Шёл дождь, весь день просидел дома.", -0.06, -0.03),
-    Event("В подъезде повесили объявление про собрание жильцов. Схожу, послушаю.", 0.02, 0.0),
-    Event("Чат в игре сегодня пустой, только бот здоровается. Грустновато.", -0.02, -0.05),
-    Event("Валентина Петровна угостила пирогом с капустой.", 0.04, 0.08),
-    Event("Разбирал провода под столом, нашёл три лишних. Откуда они берутся?", 0.0, -0.02),
-    Event("Лера забегала за солью и рассказала, что учит новый язык программирования.", 0.02, 0.04),
-]
+def _event(d: dict) -> Event:
+    return Event(d["text"], d["energy"], d["valence"])
 
-PLOTS: list[Plot] = [
-    Plot("channel", "Канал", [
-        Event("Посмотрел статистику канала: за неделю три зрителя, и один из них, кажется, Лера.", 0.0, -0.06),
-        Event("Лера сказала, что рекомендации меня не показывают, потому что алгоритм любит «вовлечённость». Опять машина решает.", 0.0, -0.08),
-        Fork("Сделать канал «как надо» по советам из интернета или оставить, как душа велит?", {
-            "trend": (Event("Попробовал кричащие заголовки и яркую картинку к стриму. Зрителей чуть прибавилось, а на душе неловко.", 0.05, -0.02), -0.3),
-            "soul": (Event("Решил ничего не менять: стримлю, как умею, без кривляний. Пусть ко мне приходят свои.", 0.0, 0.06), 0.3),
-        }),
-        Event("Появился постоянный зритель, заходит почти каждый вечер. Седьмой подписчик!", 0.06, 0.1),
-        Event("Пришёл первый донат, сорок девять рублей с подписью «на молоко». Чуть не прослезился.", 0.08, 0.15),
-    ]),
-    Plot("lera", "Лера", [
-        Event("Леру позвали на первое собеседование, на стажировку. Боится, что её не возьмут, раз всё пишет ИИ.", 0.0, -0.04),
-        Event("Гоняли с Лерой вопросы для собеседования. Я ничего не понимаю, но делал серьёзное лицо.", 0.03, 0.04),
-        Fork("Лера сомневается, идти ли вообще. Отговорить её от волнения или подтолкнуть?", {
-            "push": (Event("Сказал Лере: иди, не робей, хуже не будет. Пошла.", 0.04, 0.05), 0.4),
-            "calm": (Event("Сказал Лере, что мир не рухнет, даже если не возьмут. Она успокоилась и пошла.", 0.0, 0.02), -0.2),
-        }),
-        Event("Лера сходила на собеседование. Говорит, спрашивали, как она проверяет код за нейросетью.", 0.0, 0.03),
-        Event("Леру взяли на стажировку! Отпраздновали чаем с пирогом Валентины Петровны.", 0.06, 0.12),
-    ]),
-    Plot("old_flat", "Старая квартира", [
-        Event("Встретил у метро бывшего соседа: говорит, в моей старой квартире умный дом глючит, свет сам мигает по ночам.", 0.03, 0.04),
-        Event("Узнал, что новые хозяева уже дважды вызывали мастера. Не помогает.", 0.0, 0.03),
-        Fork("Вернуться и навести порядок или гордость не позволяет?", {
-            "help": (Event("Сходил тайком в старую квартиру, поговорил с проводкой по-свойски. Свет мигать перестал. Никто не узнал.", -0.05, 0.08), 0.3),
-            "pride": (Event("Не пошёл. Меня не позвали, вот пусть их колонка и разбирается.", 0.0, -0.04), -0.3),
-        }),
-        Event("Слышал, что в старой квартире всё наладилось. Смешанные чувства.", 0.0, 0.02),
-    ]),
-]
+
+def _stage(d: dict) -> Event | Fork:
+    if "question" not in d:
+        return _event(d)
+    return Fork(d["question"], {key: (_event(o), o["bias"]) for key, o in d["option"].items()})
+
+
+MINOR_POOL: list[Event] = [_event(d) for d in LIFE_EVENTS["minor"]]
+PLOTS: list[Plot] = [Plot(d["id"], d["title"], [_stage(st) for st in d["stage"]]) for d in LIFE_EVENTS["plot"]]
 PLOTS_BY_ID = {p.id: p for p in PLOTS}
 
 
@@ -123,14 +75,11 @@ class Happened:
 
 
 class Stories:
-    def __init__(self, db: Database, mood: MoodEngine, clock: Clock | None = None,
-                 rng: random.Random | None = None,
-                 embellish: Callable[[str], str] | None = None):
+    def __init__(self, db: Database, mood: MoodEngine, rng: random.Random | None = None):
         self.db = db
         self.mood = mood
-        self.clock = clock or mood.clock
+        self.clock = db.clock
         self.rng = rng or random.Random()
-        self.embellish = embellish
 
     # --- состояние сюжетов ---------------------------------------------
     def plot_stage(self, plot_id: str) -> tuple[int, dict]:
@@ -265,22 +214,14 @@ class Stories:
 
     def _record(self, kind: str, ev: Event, ts: float, plot_id: str | None = None,
                 stage: int | None = None) -> Happened:
-        text = ev.text
-        if self.embellish is not None:
-            try:
-                extra = (self.embellish(text) or "").strip()
-                if extra and len(extra) < 400:
-                    text = extra
-            except Exception as exc:  # детали от модели необязательны
-                log.warning("embellish failed: %s", exc)
-        self.db.add_chronicle(kind, text, ts, plot_id=plot_id, stage=stage)
-        self.mood.apply(ev.d_energy, ev.d_valence, cause=text[:120], cause_kind="event")
-        return Happened(kind, text, ts, plot_id, stage)
+        self.db.add_chronicle(kind, ev.text, ts, plot_id=plot_id, stage=stage)
+        self.mood.apply(ev.d_energy, ev.d_valence, cause=ev.text[:120], cause_kind="event")
+        return Happened(kind, ev.text, ts, plot_id, stage)
 
     # --- для промпта ----------------------------------------------------
     def chronicle_lines(self, limit: int = 8, since: float | None = None) -> list[str]:
         now = self.clock.now()
-        return [f"{human_elapsed(now - r['happened_at'])} назад: {r['text']}"
+        return [MEMORY_LINES["chronicle"].format(ago=human_elapsed(now - r["happened_at"]), text=r["text"])
                 for r in self.db.chronicle(limit=limit, since=since)]
 
     def plots_summary(self) -> list[str]:

@@ -3,16 +3,16 @@
 - ремарки в скобках и звёздочках убираем: «(вздыхает)», «*смотрит в окно*»;
 - ссылки из текста модели убираем: ссылку подставляет только код из новостей;
 - повторное «ну здравствуй» в начале, если разговор уже идёт, убираем;
-- длина: не больше N целых предложений.
-Потоковая версия режет текст на предложения по мере генерации, поэтому то,
-что видит зритель, совпадает с тем, что сохраняется.
+- фразы ассистента и (если о домовом не спрашивали) фразы, выдающие тайну, выкидываем целиком;
+- длина: не больше max_sentences целых предложений (reply_instructions.toml).
+Текст режется на предложения по мере генерации. Каждое предложение уходит в браузер
+отдельным событием и там становится отдельным сообщением, поэтому то, что видит зритель,
+совпадает с тем, что сохраняется, а браузеру не нужно резать текст самому.
 """
 from __future__ import annotations
 
 import re
 from typing import Iterable, Iterator
-
-MAX_SENTENCES = {"short": 1, "medium": 2, "long": 3}
 
 _PAREN = re.compile(r"\s*(\([^()]{0,160}\)|\[[^\[\]]{0,160}\])")
 _STARS = re.compile(r"\s*(\*[^*]{1,120}\*|(?<!\w)_[^_]{1,120}_(?!\w))")
@@ -87,19 +87,10 @@ def clean_sentence(s: str, *, strip_greeting: bool = False) -> str:
     return s if re.search(r"\w", s) else ""
 
 
-def split_sentences(text: str) -> list[str]:
-    done, tail = _split(text.strip() + " ")
-    return [p for p in done + [tail.strip()] if p]
-
-
-def clean_text(text: str, length: str = "medium", strip_greeting: bool = False, keep_secret: bool = False) -> str:
-    return "".join(stream_sentences([text], length, strip_greeting, keep_secret)).strip()
-
-
-def stream_sentences(chunks: Iterable[str], length: str = "medium",
+def stream_sentences(chunks: Iterable[str], max_sentences: int = 2,
                      strip_greeting: bool = False, keep_secret: bool = False) -> Iterator[str]:
-    """Принимает куски текста от модели, отдаёт очищенные целые предложения (с пробелом)."""
-    limit = MAX_SENTENCES.get(length, 3)
+    """Принимает куски текста от модели, отдаёт очищенные целые предложения (второе и дальше — с пробелом)."""
+    limit = max_sentences
     buf = ""
     emitted = 0
     first = True

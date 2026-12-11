@@ -6,16 +6,16 @@ from fastapi.testclient import TestClient
 from backend.clock import FakeClock
 from backend.settings import Settings
 from backend.storage.database import Database
-from backend.dialogue.conversation import Tikhon
+from backend.dialogue.conversation import Conversation
 from backend.web_api.routes import create_app
-from tests.dialogue.test_conversation import NOON, FakeLLM
+from tests.fakes import NOON, FakeLLM
 
 
 def setup(tmp_path, **kw):
-    db = Database(str(tmp_path / "t.db"))
+    db = Database(str(tmp_path / "t.db"), clock=FakeClock(NOON))
     llm = FakeLLM(**kw)
-    t = Tikhon(db, llm, clock=FakeClock(NOON), rng=random.Random(1))
-    app = create_app(Settings(db_path=tmp_path / "t.db", embeddings_enabled=False, news_enabled=False), tikhon=t)
+    t = Conversation(db, llm, rng=random.Random(1))
+    app = create_app(Settings(db_path=tmp_path / "t.db", embeddings_enabled=False, news_enabled=False), conversation=t)
     return TestClient(app), db, llm, t
 
 
@@ -98,4 +98,4 @@ def test_state_reset_and_fact_delete_isolated(tmp_path):
 def test_scene(tmp_path):
     c, *_ = setup(tmp_path)
     s = c.get("/api/scene").json()
-    assert s["pose"] in {"normal", "happy", "gloomy", "sleepy"} and s["game"] and "Москв" in s["now_text"]
+    assert s["pose"] in {"normal", "happy", "gloomy", "sleepy"} and s["game"] and s["roll_seconds"] > 0

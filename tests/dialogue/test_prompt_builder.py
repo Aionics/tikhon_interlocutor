@@ -1,5 +1,5 @@
-from backend.dialogue.canon import CANON
-from backend.dialogue.prompt_builder import PromptContext, build_messages, length_settings
+from backend.character_texts import SYSTEM_PROMPT
+from backend.dialogue.prompt_builder import PromptContext, build_messages, length_rule
 
 
 def _full_ctx(**kw):
@@ -18,7 +18,7 @@ def _full_ctx(**kw):
 def test_canon_first_and_static():
     a = build_messages(_full_ctx())
     b = build_messages(_full_ctx(viewer_message="другое", mood_text="Ты устал."))
-    assert a[0] == {"role": "system", "content": CANON}
+    assert a[0] == {"role": "system", "content": SYSTEM_PROMPT}
     assert a[0]["content"] == b[0]["content"]  # кэшируемый префикс одинаков
 
 
@@ -29,7 +29,7 @@ def test_sections_order_and_reminder_last():
              "[Зритель misha пишет в чат] привет, дед"]
     pos = [final.index(s) for s in order]
     assert pos == sorted(pos)
-    assert final.rstrip().endswith(length_settings("short")[0])
+    assert final.rstrip().endswith(length_rule("short")["instruction"])
     assert final.rstrip().splitlines()[-1].startswith("Помни: ты Тихон")
 
 
@@ -45,12 +45,13 @@ def test_empty_sections_omitted():
     assert "Minecraft" in final
 
 
-def test_length_settings():
-    assert length_settings("short")[1] < length_settings("medium")[1] < length_settings("long")[1]
-    assert length_settings("unknown") == length_settings("medium")
+def test_length_rule():
+    assert length_rule("short")["max_tokens"] < length_rule("medium")["max_tokens"] < length_rule("long")["max_tokens"]
+    assert [length_rule(k)["max_sentences"] for k in ("short", "medium", "long")] == [1, 2, 3]
+    assert length_rule("unknown") == length_rule("medium")
 
 
 def test_canon_guards_from_validation():
-    samples = CANON.split("Примеры твоей речи:")[1]
+    samples = SYSTEM_PROMPT.split("Примеры твоей речи:")[1]
     assert "здравствуй" not in samples.lower()
-    assert "ремарок" in CANON and "играешь ты" in CANON
+    assert "ремарок" in SYSTEM_PROMPT and "играешь ты" in SYSTEM_PROMPT

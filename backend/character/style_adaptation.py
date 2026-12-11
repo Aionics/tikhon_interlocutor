@@ -12,15 +12,15 @@ import copy
 import random
 from dataclasses import dataclass
 
+from backend.character_texts import MOOD_AND_STYLE, REPLY
 from backend.storage.database import Database
 
-TOPICS = ["game", "life", "news", "memories", "ai"]
-TOPIC_NAMES = {"game": "игра", "life": "жизнь и друзья", "news": "новости", "memories": "воспоминания",
-               "ai": "тема ИИ"}
-LENGTHS = ["short", "medium", "long"]
+TOPIC_NAMES: dict[str, str] = MOOD_AND_STYLE["topic_names"]
+TOPICS = list(TOPIC_NAMES)
+LENGTHS = list(REPLY["length"])
 
 DEFAULTS: dict = {
-    "silence_p": 0.11,  # вероятность реплики на каждом 15-секундном броске; среднее ожидание 15/p ≈ 2,3 мин
+    "silence_p": 0.11,  # вероятность реплики на каждом броске при молчании (idle_topics.ROLL_SECONDS)
     "length": {"short": 0.30, "medium": 0.55, "long": 0.15},
     "topics": {"game": 0.45, "life": 0.25, "news": 0.12, "memories": 0.12, "ai": 0.06},
     "old_words": 0.5,
@@ -59,22 +59,6 @@ for _t in TOPICS:
     _RULES[f"topic_ignored:{_t}"] = [(f"topics.{_t}", -0.20)]    # обычно приходит как неявный
 
 KNOWN_SIGNALS = set(_RULES)
-
-SIGNAL_NAMES = {
-    "shorter": "просьба отвечать короче", "longer": "просьба отвечать подробнее",
-    "talk_less": "просьба реже заговаривать самому", "talk_more": "просьба чаще заговаривать",
-    "simpler_words": "просьба говорить проще", "more_old_words": "нравятся старинные словечки",
-}
-
-
-def signal_name(sig: str) -> str:
-    if sig in SIGNAL_NAMES:
-        return SIGNAL_NAMES[sig]
-    kind, _, topic = sig.partition(":")
-    t = TOPIC_NAMES.get(topic, topic)
-    return {"less_topic": f"просьба меньше про {t}", "more_topic": f"просьба больше про {t}",
-            "topic_taken": f"зритель подхватил тему «{t}»",
-            "topic_ignored": f"зритель не подхватил тему «{t}»"}.get(kind, sig)
 
 
 def _get(params: dict, path: str) -> float:
@@ -166,23 +150,20 @@ def sample_length(params: dict, rng: random.Random | None = None) -> str:
     return rng.choices(LENGTHS, weights=w)[0] if sum(w) > 0 else "medium"
 
 
-def mean_silence_seconds(params: dict, roll_every: float = 15.0) -> float:
-    return roll_every / params["silence_p"]
-
-
 def style_notes(params: dict) -> list[str]:
     """Подсказки к запросу: только отличия от обычного стиля."""
+    words = MOOD_AND_STYLE["style"]
     notes = []
     d = DEFAULTS
     if params["old_words"] < d["old_words"] - 0.1:
-        notes.append("Зритель просил говорить проще: поменьше старинных словечек, но характер сохраняй.")
+        notes.append(words["simpler_words"])
     elif params["old_words"] > d["old_words"] + 0.1:
-        notes.append("Зрителю нравятся твои старинные словечки, можно их чуть больше.")
+        notes.append(words["more_old_words"])
     for t in TOPICS:
         if params["topics"][t] <= max(0.02, BOUNDS[f"topics.{t}"][0]) and t != "game":
-            notes.append(f"Не заводи разговор про {TOPIC_NAMES[t]}: зритель просил. Если он сам спросит — отвечай.")
+            notes.append(words["avoid_topic"].format(topic=TOPIC_NAMES[t]))
     if params["length"]["short"] > d["length"]["short"] + 0.15:
-        notes.append("Зритель любит короткие ответы.")
+        notes.append(words["likes_short"])
     if params["length"]["long"] > d["length"]["long"] + 0.1:
-        notes.append("Зритель любит подробные ответы.")
+        notes.append(words["likes_long"])
     return notes

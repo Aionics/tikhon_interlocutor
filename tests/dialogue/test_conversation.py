@@ -1,47 +1,16 @@
-import json
 import random
 
-import pytest
 
 from backend.clock import FakeClock
 from backend.storage.database import Database
-from backend.dialogue.conversation import LAG_TEXT, Tikhon
-from backend.external_services.language_model import LLMError
+from backend.character_texts import SERVICE_MESSAGES
+from backend.dialogue.conversation import Conversation
+from tests.fakes import NOON, FakeLLM
 
-NOON = 1_796_896_800.0  # 2026-12-09 12:00 МСК
-
-
-class FakeLLM:
-    def __init__(self, analysis=None, reply="Ну, держись. Я тут сарай строю. Крыша кривая. Зато своя. Вот так.",
-                 fail_analysis=False, fail_stream=False, empty_first=False):
-        self.analysis = analysis if analysis is not None else {}
-        self.reply = reply
-        self.fail_analysis = fail_analysis
-        self.fail_stream = fail_stream
-        self.empty_first = empty_first
-        self.calls = []
-
-    def chat(self, messages, max_tokens=300, temperature=0.8, json_mode=False):
-        self.calls.append(("analysis" if json_mode else "chat", messages))
-        if json_mode:
-            if self.fail_analysis:
-                raise LLMError("analysis down")
-            return json.dumps(self.analysis, ensure_ascii=False)
-        return "Ладно, давай заново. Всё хорошо."
-
-    def stream(self, messages, max_tokens=300, temperature=0.8):
-        self.calls.append(("stream", messages))
-        if self.fail_stream:
-            raise LLMError("model down")
-        text = "(молчит)" if self.empty_first else self.reply
-        for i in range(0, len(text), 4):
-            yield text[i:i + 4]
-
-
-def make(tmp_path, **kw):
-    db = Database(str(tmp_path / "t.db"))
-    llm = FakeLLM(**kw)
-    t = Tikhon(db, llm, clock=FakeClock(NOON), rng=random.Random(1))
+def make(tmp_path, llm=None, **kw):
+    db = Database(str(tmp_path / "t.db"), clock=FakeClock(NOON))
+    llm = llm or FakeLLM(**kw)
+    t = Conversation(db, llm, rng=random.Random(1))
     vid = db.create_viewer("Вася")
     return db, llm, t, vid
 
@@ -88,7 +57,7 @@ def test_model_failure_keeps_message_undelivered(tmp_path):
     assert events[-1]["type"] == "error" and "lag" in [e.get("state") for e in events]
     msgs = db.recent_messages(vid, 5)
     assert msgs[0]["content"] == "ау" and msgs[0]["status"] == "undelivered"
-    assert msgs[-1]["role"] == "service" and msgs[-1]["content"] == LAG_TEXT
+    assert msgs[-1]["role"] == "service" and msgs[-1]["content"] == SERVICE_MESSAGES["lag"]
 
 
 def test_length_cut_by_whole_sentence_and_no_model_links(tmp_path):
@@ -183,7 +152,7 @@ def test_viewers_isolated(tmp_path):
 
 
 def test_explicit_signals_normalized_and_fallback():
-    from backend.dialogue.conversation import explicit_signals
+    from backend.dialogue.message_analysis import explicit_signals
     assert explicit_signals([{"less_topic": "news"}, "shorter", "bogus"], "") == ["less_topic:news", "shorter"]
     assert explicit_signals([], "отвечай покороче, пожалуйста") == ["shorter"]
     assert explicit_signals(None, "хватит про новости и не ворчи") == ["less_grumble", "less_topic:news"]
@@ -203,8 +172,7 @@ def test_bad_analysis_types_and_unexpected_errors(tmp_path):
     class Boom(FakeLLM):
         def stream(self, *a, **k):
             raise ValueError("unexpected")
-    db2, _, t2, vid2 = make(tmp_path / "b")
-    t2.llm = Boom()
+    db2, _, t2, vid2 = make(tmp_path / "b", llm=Boom())
     ev = run(t2.reply(vid2, "ау"))
     assert ev[-1]["type"] == "error" and db2.recent_messages(vid2, 5)[0]["status"] == "undelivered"
 
@@ -279,24 +247,26 @@ def test_soft_question_with_chestnoe_slovo_is_soft(tmp_path):
 
 
 def test_rate_limit_sends_tikhon_for_tea(tmp_path):
-    from backend.dialogue.conversation import AWAY_TEXT
     from backend.external_services.language_model import RateLimited
 
     class Limited(FakeLLM):
+        limited = True
+
         def stream(self, *a, **k):
-            raise RateLimited("429", 40)
-            yield ""
-    db, _, t, vid = make(tmp_path)
-    t.llm = Limited()
+            if self.limited:
+                raise RateLimited("429", 40)
+            yield from super().stream(*a, **k)
+    llm = Limited()
+    db, _, t, vid = make(tmp_path, llm=llm)
     ev = run(t.reply(vid, "привет"))
     assert ev[-1]["type"] == "away" and ev[-1]["seconds"] == 40
-    assert ev[-1]["text"] == AWAY_TEXT
+    assert ev[-1]["text"] == SERVICE_MESSAGES["away"]
     assert db.recent_messages(vid, 5)[0]["status"] == "undelivered"
-    assert t.state(vid)["away_seconds"] == 40
+    assert t.away_left() == 40
     # пока он за чаем, модель не дёргаем и сам он не заговаривает
-    t.llm = FakeLLM()
+    llm.limited, llm.calls = False, []
     ev = run(t.reply(vid, "ты тут?"))
-    assert ev[-1]["type"] == "away" and t.llm.calls == []
+    assert ev[-1]["type"] == "away" and llm.calls == []
     assert t.idle(vid, force=True) is None
     # вернулся
     t.clock.advance(41)

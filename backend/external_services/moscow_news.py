@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import time
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -87,9 +86,10 @@ def load_sample() -> list[dict]:
 
 
 class NewsService:
-    def __init__(self, db: Database, refresh_minutes: int = 45, enabled: bool = True,
+    def __init__(self, db: Database, refresh_minutes: float = 45, enabled: bool = True,
                  http: httpx.Client | None = None):
         self.db = db
+        self.clock = db.clock
         self.refresh_seconds = max(30, min(60, refresh_minutes)) * 60   # DESIGN: раз в 30–60 мин
         self.enabled = enabled
         self.http = http
@@ -106,7 +106,7 @@ class NewsService:
     def refresh(self, force: bool = False) -> int:
         """Обновить ленты, если пора. Возвращает число новых новостей."""
         last = float(self.db.get_world("news_fetched_at") or 0)
-        if not force and time.time() - last < self.refresh_seconds:
+        if not force and self.clock.now() - last < self.refresh_seconds:
             return 0
         added, errors = 0, []
         if self.enabled:
@@ -120,7 +120,7 @@ class NewsService:
         self.last_error = "; ".join(errors) or None
         if not self.db.latest_news(1):
             self.db.upsert_news(load_sample(), is_sample=True)
-        stamp = time.time()
+        stamp = self.clock.now()
         if errors and len(errors) == len(FEEDS):  # всё упало: попробуем снова скоро
             stamp -= max(0, self.refresh_seconds - RETRY_AFTER_FAILURE_SECONDS)
         self.db.set_world("news_fetched_at", repr(stamp))

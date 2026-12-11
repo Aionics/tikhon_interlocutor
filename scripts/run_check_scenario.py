@@ -1,6 +1,6 @@
-"""Прогон сценария проверки из ТЗ на живой модели (PLAN T15).
+"""Прогон сценария проверки из ТЗ на живой модели из .env.
 
-uv run python tools/scenario.py [выход.md]
+uv run python -m scripts.run_check_scenario [выход.md]
 
 Шаги: знакомство → рассказ о себе → уход и возвращение (часы сдвигаются на сутки) →
 память → смена настроения → история о друге → новость → смена стиля → сброс.
@@ -9,33 +9,22 @@ uv run python tools/scenario.py [выход.md]
 """
 from __future__ import annotations
 
-import os
 import sys
 import tempfile
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-
-from backend.clock import FakeClock  # noqa: E402
-from backend.settings import get_settings  # noqa: E402
-from backend.storage.database import Database  # noqa: E402
-from backend.dialogue.conversation import Tikhon  # noqa: E402
-from backend.external_services.language_model import LLMClient  # noqa: E402
-from backend.viewer_memory.memory import Embedder, Memory  # noqa: E402
-from backend.character.mood import describe  # noqa: E402
-from backend.external_services.moscow_news import NewsService  # noqa: E402
+from backend.assembly import build_conversation
+from backend.character.mood import describe
+from backend.clock import FakeClock
+from backend.settings import ROOT, Settings
 
 
 def main(out: Path) -> None:
-    s = get_settings()
-    tmp = tempfile.mkdtemp()
+    s = Settings()
     clock = FakeClock(time.time())
-    db = Database(os.path.join(tmp, "scenario.db"), clock=clock)
-    emb = Embedder(s.embeddings_model, s.embeddings_enabled)
-    t = Tikhon(db, LLMClient(s), clock=clock, memory=Memory(db, emb, clock),
-               news=NewsService(db, 45, s.news_enabled))
+    t = build_conversation(s, clock=clock, db_path=Path(tempfile.mkdtemp()) / "scenario.db")
+    db = t.db
     t.stories.advance()
     vid = db.create_viewer("Маша")
     lines: list[str] = ["# Прогон сценария проверки", "",

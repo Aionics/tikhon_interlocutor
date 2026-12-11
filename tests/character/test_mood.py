@@ -18,8 +18,13 @@ def db(tmp_path):
     d.close()
 
 
+def _with_clock(db, clock):
+    db.clock = clock
+    return db
+
+
 def test_bounds_and_log(db):
-    eng = MoodEngine(db, FakeClock(ts(14)))
+    eng = MoodEngine(_with_clock(db, FakeClock(ts(14))))
     eng.current()
     for _ in range(20):
         eng.apply_signal("viewer_rude", viewer_id=None)
@@ -32,7 +37,7 @@ def test_bounds_and_log(db):
 
 
 def test_every_change_logged(db):
-    eng = MoodEngine(db, FakeClock(ts(14)))
+    eng = MoodEngine(_with_clock(db, FakeClock(ts(14))))
     m0 = eng.current()
     m1 = eng.apply(0.0, 0.3, "Лера принесла пирожки", "event")
     last = db.mood_log(1)[0]
@@ -42,7 +47,7 @@ def test_every_change_logged(db):
 
 def test_decay_to_baseline(db):
     clock = FakeClock(ts(14))
-    eng = MoodEngine(db, clock)
+    eng = MoodEngine(_with_clock(db, clock))
     eng.current()
     eng.apply(0, -0.8, "плохая новость", "event")
     v_after = eng.current().valence
@@ -60,7 +65,7 @@ def test_night_lower_energy():
 
 def test_night_engine(db):
     clock = FakeClock(ts(3))
-    m = MoodEngine(db, clock).current()
+    m = MoodEngine(_with_clock(db, clock)).current()
     assert m.energy < -0.45 and pose(m) == "sleepy"
 
 

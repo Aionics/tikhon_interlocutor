@@ -1,8 +1,9 @@
 """Запуск: uv run python -m backend"""
 import uvicorn
 
-from backend.settings import get_settings
+from backend.settings import Settings
+from backend.web_api.routes import create_app
 
 if __name__ == "__main__":
-    s = get_settings()
-    uvicorn.run("backend.web_api.routes:app", host=s.host, port=s.port, reload=False)
+    settings = Settings()
+    uvicorn.run(create_app(settings), host=settings.host, port=settings.port)

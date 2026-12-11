@@ -1,4 +1,4 @@
-"""Настройки приложения. Все значения берутся из окружения или файла .env."""
+"""Настройки приложения. Все значения берутся из окружения или файла .env, больше ниоткуда."""
 from __future__ import annotations
 
 import os
@@ -42,6 +42,5 @@ class Settings:
     host: str = field(default_factory=lambda: _env("HOST", "127.0.0.1"))
     port: int = field(default_factory=lambda: int(_env("PORT", "8000")))
 
-
-def get_settings() -> Settings:
-    return Settings()
+    # Пауза между случаями оценки ответов: у бесплатного Groq лимит 8000 токенов в минуту.
+    eval_pause_seconds: float = field(default_factory=lambda: _env_float("EVAL_PAUSE", 20.0))

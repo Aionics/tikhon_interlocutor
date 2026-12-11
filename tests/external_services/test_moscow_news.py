@@ -4,6 +4,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from backend.clock import FakeClock
 from backend.storage.database import Database
 from backend.external_services.moscow_news import FEEDS, NewsService, is_moscow_peaceful, load_sample, news_card, parse_feed
 
@@ -91,12 +92,11 @@ def test_filter_regex_details():
     assert not is_moscow_peaceful({"source": "mos.ru", "title": "Билет на выставку", "link": "https://www.mos.ru/afisha/event/1/"})
 
 
-def test_retry_soon_after_total_failure(tmp_path, monkeypatch):
-    import backend.external_services.moscow_news as news
-    db = Database(str(tmp_path / "t.db"))
+def test_retry_soon_after_total_failure(tmp_path):
+    clock = FakeClock(1_800_000_000.0)
+    db = Database(str(tmp_path / "t.db"), clock=clock)
     ns = NewsService(db, refresh_minutes=45, http=client(ok=False))
     ns.refresh(force=True)
-    t0 = __import__("time").time()
-    monkeypatch.setattr(news.time, "time", lambda: t0 + 6 * 60)
+    clock.advance(6 * 60)
     ns.http = client()
     assert ns.refresh() == 4

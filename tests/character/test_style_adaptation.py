@@ -2,8 +2,9 @@ import random
 
 import pytest
 
-from backend.character.style_adaptation import (BOUNDS, DEFAULTS, KNOWN_SIGNALS, Adaptation, _get, mean_silence_seconds,
-                            sample_length, style_notes)
+from backend.character.idle_topics import ROLL_SECONDS
+from backend.character.style_adaptation import (BOUNDS, DEFAULTS, KNOWN_SIGNALS, Adaptation, _get, sample_length,
+                                                 style_notes)
 from backend.storage.database import Database
 
 
@@ -15,7 +16,7 @@ def db(tmp_path):
 
 
 def test_defaults_mean_silence():
-    assert 90 <= mean_silence_seconds(DEFAULTS) <= 180
+    assert 90 <= ROLL_SECONDS / DEFAULTS["silence_p"] <= 180   # в среднем раз в 1,5–3 минуты
 
 
 def test_bounds_never_exceeded(db):

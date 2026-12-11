@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from backend.clock import Clock
+from backend.character_texts import MOOD_AND_STYLE
 from backend.storage.database import Database
 
 VALENCE_BASE = 0.1
@@ -59,9 +59,9 @@ class Mood:
 
 
 class MoodEngine:
-    def __init__(self, db: Database, clock: Clock | None = None):
+    def __init__(self, db: Database):
         self.db = db
-        self.clock = clock or Clock()
+        self.clock = db.clock
 
     def _base(self, ts: float) -> tuple[float, float]:
         dt = self.clock.local(ts)
@@ -111,29 +111,20 @@ class MoodEngine:
         return self.apply(de, dv, cause, "conversation", viewer_id)
 
 
+# Пороги осей: значение ниже порога — эта строка из mood_and_style.toml, выше всех — последняя.
+ENERGY_BANDS = [(-0.55, "very_sleepy"), (-0.2, "sleepy"), (0.35, "usual"), (math.inf, "lively")]
+VALENCE_BANDS = [(-0.5, "gloomy"), (-0.15, "sour"), (0.35, "calm"), (0.65, "good"), (math.inf, "great")]
+
+
+def _band(value: float, bands: list[tuple[float, str]]) -> str:
+    return next(name for limit, name in bands if value < limit)
+
+
 def describe(m: Mood) -> str:
     """Настроение для модели: не ярлык, а как себя вести (ярлык модель просто повторяет вслух)."""
-    e, v = m.energy, m.valence
-    if e < -0.55:
-        es = "ты сам очень хочешь спать: зеваешь, говоришь вяло и медленно, жалуешься, что глаза слипаются"
-    elif e < -0.2:
-        es = "ты вялый, чуть сонный, говоришь неторопливо"
-    elif e < 0.35:
-        es = "бодрость обычная"
-    else:
-        es = "ты бодрый и оживлённый, говоришь охотно"
-    if v < -0.5:
-        vs = ("ты мрачен: отвечаешь отрывисто и сердито, ворчишь заметно больше обычного, "
-              "жалуешься на день, но зрителя не обижаешь")
-    elif v < -0.15:
-        vs = "ты не в духе: суховат, ворчишь чаще, на шутки отвечаешь без улыбки"
-    elif v < 0.35:
-        vs = "ты спокоен, ворчишь как обычно, по-доброму"
-    elif v < 0.65:
-        vs = "ты в хорошем настроении: ворчишь мало и беззлобно, охотно шутишь"
-    else:
-        vs = "ты в отличном настроении: почти не ворчишь, радуешься мелочам"
-    return f"{es}; {vs}. Слово «настроение» вслух не говори, просто веди себя так."
+    words = MOOD_AND_STYLE["mood"]
+    return words["together"].format(energy=words["energy"][_band(m.energy, ENERGY_BANDS)],
+                                    valence=words["valence"][_band(m.valence, VALENCE_BANDS)])
 
 
 def pose(m: Mood) -> str:

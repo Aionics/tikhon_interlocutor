@@ -1,6 +1,7 @@
 """SQLite-хранилище всего состояния: переписка, память о зрителе, адаптация, настроение, хроника, новости, векторы.
 
 Всё, что относится к зрителю, привязано к viewer_id. Жизнь Тихона (настроение, хроника, сюжеты) общая.
+Таблицы описаны в schema.sql рядом.
 """
 from __future__ import annotations
 
@@ -8,143 +9,23 @@ import json
 import logging
 import sqlite3
 import threading
-import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
+from backend.clock import Clock
+
 log = logging.getLogger(__name__)
 
-EMBED_DIM = 384  # multilingual-e5-small
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS viewers (
-    id INTEGER PRIMARY KEY,
-    nickname TEXT NOT NULL UNIQUE,
-    created_at REAL NOT NULL,
-    last_seen_at REAL
-);
-
-CREATE TABLE IF NOT EXISTS visits (
-    id INTEGER PRIMARY KEY,
-    viewer_id INTEGER NOT NULL REFERENCES viewers(id),
-    started_at REAL NOT NULL,
-    ended_at REAL,
-    summary TEXT
-);
-
-CREATE TABLE IF NOT EXISTS messages (
-    id INTEGER PRIMARY KEY,
-    viewer_id INTEGER NOT NULL REFERENCES viewers(id),
-    role TEXT NOT NULL CHECK (role IN ('viewer', 'tikhon', 'service')),
-    kind TEXT NOT NULL DEFAULT 'chat',
-    content TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'ok',
-    news_id INTEGER REFERENCES news(id),
-    created_at REAL NOT NULL
-);
-CREATE INDEX IF NOT EXISTS ix_messages_viewer ON messages(viewer_id, id);
-
-CREATE TABLE IF NOT EXISTS facts (
-    id INTEGER PRIMARY KEY,
-    viewer_id INTEGER NOT NULL REFERENCES viewers(id),
-    text TEXT NOT NULL,
-    source_message_id INTEGER REFERENCES messages(id),
-    created_at REAL NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS open_topics (
-    id INTEGER PRIMARY KEY,
-    viewer_id INTEGER NOT NULL REFERENCES viewers(id),
-    text TEXT NOT NULL,
-    source_message_id INTEGER REFERENCES messages(id),
-    created_at REAL NOT NULL,
-    closed_at REAL
-);
-
-CREATE TABLE IF NOT EXISTS adaptation (
-    viewer_id INTEGER PRIMARY KEY REFERENCES viewers(id),
-    params TEXT NOT NULL,
-    updated_at REAL NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS adaptation_log (
-    id INTEGER PRIMARY KEY,
-    viewer_id INTEGER NOT NULL REFERENCES viewers(id),
-    signal TEXT NOT NULL,
-    param TEXT NOT NULL,
-    old_value REAL,
-    new_value REAL,
-    explicit INTEGER NOT NULL DEFAULT 0,
-    created_at REAL NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS mood (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    energy REAL NOT NULL,
-    valence REAL NOT NULL,
-    updated_at REAL NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS mood_log (
-    id INTEGER PRIMARY KEY,
-    axis TEXT NOT NULL,
-    old_value REAL NOT NULL,
-    new_value REAL NOT NULL,
-    cause TEXT NOT NULL,
-    cause_kind TEXT NOT NULL,
-    viewer_id INTEGER,
-    created_at REAL NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS chronicle (
-    id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL CHECK (kind IN ('minor', 'plot')),
-    plot_id TEXT,
-    stage INTEGER,
-    text TEXT NOT NULL,
-    happened_at REAL NOT NULL,
-    created_at REAL NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS plot_state (
-    plot_id TEXT PRIMARY KEY,
-    stage INTEGER NOT NULL,
-    outcome TEXT,
-    updated_at REAL NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS world (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS news (
-    id INTEGER PRIMARY KEY,
-    guid TEXT NOT NULL UNIQUE,
-    source TEXT NOT NULL,
-    title TEXT NOT NULL,
-    link TEXT NOT NULL,
-    summary TEXT,
-    published_at REAL,
-    fetched_at REAL NOT NULL,
-    is_sample INTEGER NOT NULL DEFAULT 0
-);
-"""
-
-
-def now() -> float:
-    return time.time()
+EMBED_DIM = 384  # размер вектора модели эмбеддингов multilingual-e5-small
+SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
 
 class Database:
     """Одно соединение SQLite под блокировкой. Методы короткие и синхронные."""
 
-    def _now(self) -> float:
-        return self.clock.now() if self.clock is not None else now()
-
-    def __init__(self, path: Path | str, clock=None):
-        self.clock = clock          # объект с .now(); по умолчанию системное время
+    def __init__(self, path: Path | str, clock: Clock | None = None):
+        self.clock = clock or Clock()
         self.path = Path(path) if str(path) != ":memory:" else path
         if isinstance(self.path, Path):
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -173,7 +54,7 @@ class Database:
 
     def init_schema(self) -> None:
         with self._lock:
-            self.conn.executescript(SCHEMA)
+            self.conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
             if self.vec_enabled:
                 self.conn.execute(
                     "CREATE VIRTUAL TABLE IF NOT EXISTS message_vectors USING vec0("
@@ -217,9 +98,6 @@ class Database:
         with self._lock:
             return self.conn.execute(sql, params).fetchone()
 
-    def tables(self) -> list[str]:
-        return [r["name"] for r in self.query("SELECT name FROM sqlite_master WHERE type IN ('table') ORDER BY name")]
-
     def close(self) -> None:
         with self._lock:
             self.conn.close()
@@ -227,7 +105,7 @@ class Database:
     # --- зрители --------------------------------------------------------
     def create_viewer(self, nickname: str) -> int:
         with self.tx() as c:
-            cur = c.execute("INSERT INTO viewers(nickname, created_at) VALUES (?, ?)", (nickname, self._now()))
+            cur = c.execute("INSERT INTO viewers(nickname, created_at) VALUES (?, ?)", (nickname, self.clock.now()))
             return int(cur.lastrowid)
 
     def get_viewer(self, viewer_id: int) -> sqlite3.Row | None:
@@ -238,12 +116,12 @@ class Database:
 
     def touch_viewer(self, viewer_id: int, ts: float | None = None) -> None:
         with self.tx() as c:
-            c.execute("UPDATE viewers SET last_seen_at = ? WHERE id = ?", (ts or self._now(), viewer_id))
+            c.execute("UPDATE viewers SET last_seen_at = ? WHERE id = ?", (ts or self.clock.now(), viewer_id))
 
     # --- визиты ---------------------------------------------------------
     def start_visit(self, viewer_id: int) -> int:
         with self.tx() as c:
-            cur = c.execute("INSERT INTO visits(viewer_id, started_at) VALUES (?, ?)", (viewer_id, self._now()))
+            cur = c.execute("INSERT INTO visits(viewer_id, started_at) VALUES (?, ?)", (viewer_id, self.clock.now()))
             return int(cur.lastrowid)
 
     def last_visit(self, viewer_id: int, before_id: int | None = None) -> sqlite3.Row | None:
@@ -253,9 +131,12 @@ class Database:
             "SELECT * FROM visits WHERE viewer_id = ? AND id < ? ORDER BY id DESC LIMIT 1", (viewer_id, before_id)
         )
 
+    def get_visit(self, visit_id: int) -> sqlite3.Row | None:
+        return self.query_one("SELECT * FROM visits WHERE id = ?", (visit_id,))
+
     def set_visit_summary(self, visit_id: int, summary: str) -> None:
         with self.tx() as c:
-            c.execute("UPDATE visits SET summary = ?, ended_at = ? WHERE id = ?", (summary, self._now(), visit_id))
+            c.execute("UPDATE visits SET summary = ?, ended_at = ? WHERE id = ?", (summary, self.clock.now(), visit_id))
 
     def visit_summaries(self, viewer_id: int, limit: int = 3) -> list[sqlite3.Row]:
         return self.query(
@@ -279,7 +160,7 @@ class Database:
             cur = c.execute(
                 "INSERT INTO messages(viewer_id, role, kind, content, status, news_id, created_at)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (viewer_id, role, kind, content, status, news_id, ts or self._now()),
+                (viewer_id, role, kind, content, status, news_id, ts or self.clock.now()),
             )
             return int(cur.lastrowid)
 
@@ -287,25 +168,18 @@ class Database:
         with self.tx() as c:
             c.execute("UPDATE messages SET status = ? WHERE id = ?", (status, message_id))
 
-    def update_message_content(self, message_id: int, content: str) -> None:
-        with self.tx() as c:
-            c.execute("UPDATE messages SET content = ? WHERE id = ?", (content, message_id))
-
     def recent_messages(self, viewer_id: int, limit: int = 12) -> list[sqlite3.Row]:
         rows = self.query(
             "SELECT * FROM messages WHERE viewer_id = ? ORDER BY id DESC LIMIT ?", (viewer_id, limit)
         )
         return list(reversed(rows))
 
-    def messages_since(self, viewer_id: int, since_id: int = 0) -> list[sqlite3.Row]:
-        return self.query("SELECT * FROM messages WHERE viewer_id = ? AND id > ? ORDER BY id", (viewer_id, since_id))
-
     # --- факты и открытые темы -----------------------------------------
     def add_fact(self, viewer_id: int, text: str, source_message_id: int | None) -> int:
         with self.tx() as c:
             cur = c.execute(
                 "INSERT INTO facts(viewer_id, text, source_message_id, created_at) VALUES (?, ?, ?, ?)",
-                (viewer_id, text, source_message_id, self._now()),
+                (viewer_id, text, source_message_id, self.clock.now()),
             )
             return int(cur.lastrowid)
 
@@ -328,7 +202,7 @@ class Database:
         with self.tx() as c:
             cur = c.execute(
                 "INSERT INTO open_topics(viewer_id, text, source_message_id, created_at) VALUES (?, ?, ?, ?)",
-                (viewer_id, text, source_message_id, self._now()),
+                (viewer_id, text, source_message_id, self.clock.now()),
             )
             return int(cur.lastrowid)
 
@@ -340,10 +214,10 @@ class Database:
     def close_topic(self, topic_id: int, viewer_id: int | None = None) -> None:
         with self.tx() as c:
             if viewer_id is None:
-                c.execute("UPDATE open_topics SET closed_at = ? WHERE id = ?", (self._now(), topic_id))
+                c.execute("UPDATE open_topics SET closed_at = ? WHERE id = ?", (self.clock.now(), topic_id))
             else:
                 c.execute("UPDATE open_topics SET closed_at = ? WHERE id = ? AND viewer_id = ?",
-                          (self._now(), topic_id, viewer_id))
+                          (self.clock.now(), topic_id, viewer_id))
 
     # --- адаптация ------------------------------------------------------
     def get_adaptation(self, viewer_id: int) -> dict[str, Any] | None:
@@ -355,13 +229,13 @@ class Database:
             c.execute(
                 "INSERT INTO adaptation(viewer_id, params, updated_at) VALUES (?, ?, ?)"
                 " ON CONFLICT(viewer_id) DO UPDATE SET params = excluded.params, updated_at = excluded.updated_at",
-                (viewer_id, json.dumps(params, ensure_ascii=False), self._now()),
+                (viewer_id, json.dumps(params, ensure_ascii=False), self.clock.now()),
             )
             for e in log_entries or []:
                 c.execute(
                     "INSERT INTO adaptation_log(viewer_id, signal, param, old_value, new_value, explicit, created_at)"
                     " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (viewer_id, e["signal"], e["param"], e.get("old"), e.get("new"), int(e.get("explicit", 0)), self._now()),
+                    (viewer_id, e["signal"], e["param"], e.get("old"), e.get("new"), int(e.get("explicit", 0)), self.clock.now()),
                 )
 
     def adaptation_log(self, viewer_id: int, limit: int = 50) -> list[sqlite3.Row]:
@@ -374,7 +248,7 @@ class Database:
         return self.query_one("SELECT * FROM mood WHERE id = 1")
 
     def save_mood(self, energy: float, valence: float, log_entries: list[dict] | None = None, ts: float | None = None) -> None:
-        t = ts or self._now()
+        t = ts or self.clock.now()
         with self.tx() as c:
             c.execute(
                 "INSERT INTO mood(id, energy, valence, updated_at) VALUES (1, ?, ?, ?)"
@@ -398,7 +272,7 @@ class Database:
         with self.tx() as c:
             cur = c.execute(
                 "INSERT INTO chronicle(kind, plot_id, stage, text, happened_at, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (kind, plot_id, stage, text, happened_at, self._now()),
+                (kind, plot_id, stage, text, happened_at, self.clock.now()),
             )
             return int(cur.lastrowid)
 
@@ -421,7 +295,7 @@ class Database:
                 "INSERT INTO plot_state(plot_id, stage, outcome, updated_at) VALUES (?, ?, ?, ?)"
                 " ON CONFLICT(plot_id) DO UPDATE SET stage = excluded.stage, outcome = excluded.outcome,"
                 " updated_at = excluded.updated_at",
-                (plot_id, stage, outcome, self._now()),
+                (plot_id, stage, outcome, self.clock.now()),
             )
 
     def get_world(self, key: str, default: str | None = None) -> str | None:
@@ -444,7 +318,7 @@ class Database:
                     "INSERT OR IGNORE INTO news(guid, source, title, link, summary, published_at, fetched_at, is_sample)"
                     " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (it["guid"], it["source"], it["title"], it["link"], it.get("summary"), it.get("published_at"),
-                     self._now(), int(is_sample)),
+                     self.clock.now(), int(is_sample)),
                 )
                 added += cur.rowcount
         return added

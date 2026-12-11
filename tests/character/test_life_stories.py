@@ -1,20 +1,19 @@
-import json
 import random
 from datetime import datetime
 
 from backend.clock import FakeClock, MSK
 from backend.storage.database import Database
 from backend.character.mood import MoodEngine
-from backend.character.life_stories import PLOTS, PLOTS_BY_ID, Fork, Stories
+from backend.character.life_stories import PLOTS, Fork, Stories
 
 NOON = datetime(2026, 12, 9, 12, 0, tzinfo=MSK).timestamp()
 
 
 def make(tmp_path, seed=1, ts=NOON):
-    db = Database(str(tmp_path / "t.db"))
     clock = FakeClock(ts)
-    mood = MoodEngine(db, clock)
-    return db, clock, mood, Stories(db, mood, clock, random.Random(seed))
+    db = Database(str(tmp_path / "t.db"), clock=clock)
+    mood = MoodEngine(db)
+    return db, clock, mood, Stories(db, mood, random.Random(seed))
 
 
 def test_first_call_and_quiet_period_produce_nothing(tmp_path):
@@ -88,19 +87,6 @@ def test_no_events_at_night(tmp_path):
     st.advance()
     clock.advance(4 * 3600)  # 1:30 -> 5:30, всё время спит
     assert [e for e in st.advance() if e.kind == "minor"] == []
-
-
-def test_embellish_used_and_failure_falls_back(tmp_path):
-    db, clock, mood, st = make(tmp_path)
-    st.embellish = lambda t: "Деталь: " + t
-    st.advance(); clock.advance(2 * 3600)
-    assert all(e.text.startswith("Деталь: ") for e in st.advance())
-    def boom(t):
-        raise RuntimeError("model down")
-    st.embellish = boom
-    clock.advance(2 * 3600)
-    ev = st.advance()
-    assert ev and not any(e.text.startswith("Деталь") for e in ev)
 
 
 def test_prompt_helpers(tmp_path):

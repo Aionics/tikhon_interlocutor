@@ -7,7 +7,7 @@ from backend.character.idle_topics import GAME_ACTIVITIES, choose_topic, game_ac
 
 NOW = 1_800_000_000.0
 FULL = dict(life_lines=["вчера был у Гены"], news=[{"id": 1, "title": "Открыли каток", "link": "https://x"}],
-            open_topics=[{"id": 5, "text": "как прошло собеседование"}], recalled=["у него кошка"])
+            open_topics=[{"id": 5, "text": "как прошло собеседование"}])
 
 
 def counts(params, n=1000, seed=0, **kw):

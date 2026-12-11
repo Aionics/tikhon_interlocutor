@@ -17,7 +17,7 @@ def test_schema_idempotent(tmp_path):
     a = Database(p)
     a.close()
     b = Database(p)  # повторное создание не падает
-    names = set(b.tables())
+    names = {r["name"] for r in b.query("SELECT name FROM sqlite_master WHERE type = 'table'")}
     for t in ["viewers", "visits", "messages", "facts", "open_topics", "adaptation", "adaptation_log",
               "mood", "mood_log", "chronicle", "plot_state", "world", "news"]:
         assert t in names

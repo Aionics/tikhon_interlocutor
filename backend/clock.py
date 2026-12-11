@@ -1,4 +1,5 @@
-"""Время мира Тихона: реальное московское время. В тестах подменяется."""
+"""Время мира Тихона: реальное московское время (в тестах и прогонах подменяется FakeClock)
+и как его называть словами."""
 from __future__ import annotations
 
 import time
@@ -28,10 +29,6 @@ class FakeClock(Clock):
 
 
 WEEKDAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
-
-
-def human_now(dt: datetime) -> str:
-    return f"{WEEKDAYS[dt.weekday()]}, {dt:%H:%M} по Москве"
 
 
 def human_elapsed(seconds: float) -> str:

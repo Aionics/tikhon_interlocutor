@@ -1,37 +1,32 @@
 """Сбор ответов модели для оценки судьёй (LLM-as-a-judge).
 
-uv run python tools/eval_collect.py [метка]
+uv run python -m reply_evaluation.collect_replies [метка]
 
 Каждый случай собирается в отдельной временной базе: время по Москве, настроение,
 факты о зрителе, параметры стиля, хроника, история и новость задаются явно.
 Дальше идёт настоящий конвейер (анализ + ответ) на модели из .env.
 
-Пишет eval/responses_<метка>.jsonl (всё для судьи: вход, разбор, ответ, время)
-и eval/responses_<метка>.md (то же для чтения глазами).
+Пишет reply_evaluation/results/responses_<метка>.jsonl (всё для судьи: вход, разбор, ответ, время)
+и responses_<метка>.md там же (то же для чтения глазами).
 """
 from __future__ import annotations
 
 import copy
 import json
-import os
 import sys
 import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+from backend.assembly import build_conversation
+from backend.character.style_adaptation import DEFAULTS
+from backend.clock import MSK, FakeClock
+from backend.dialogue.prompt_builder import build_messages
+from backend.external_services.language_model import LLMClient
+from backend.settings import Settings
 
-from backend.character.style_adaptation import DEFAULTS  # noqa: E402
-from backend.clock import MSK, FakeClock  # noqa: E402
-from backend.settings import get_settings  # noqa: E402
-from backend.storage.database import Database  # noqa: E402
-from backend.dialogue.conversation import Tikhon  # noqa: E402
-from backend.external_services.language_model import LLMClient  # noqa: E402
-from backend.viewer_memory.memory import Memory  # noqa: E402
-from backend.external_services.moscow_news import NewsService  # noqa: E402
-from backend.dialogue.prompt_builder import build_messages  # noqa: E402
+RESULTS = Path(__file__).resolve().parent / "results"
 
 DAY = 24 * 3600
 
@@ -118,11 +113,11 @@ def setup_case(case: dict, s, llm):
     hour = case.get("hour", 20)
     day = datetime.now(MSK).replace(hour=hour, minute=15, second=0, microsecond=0)
     clock = FakeClock(day.timestamp())
-    db = Database(os.path.join(tempfile.mkdtemp(), "eval.db"), clock=clock)
+    t = build_conversation(s, clock=clock, db_path=Path(tempfile.mkdtemp()) / "eval.db", llm=llm,
+                           embeddings=False, news=False)
+    db = t.db
     if case.get("news"):
         db.upsert_news([NEWS])
-    news = NewsService(db, 45, enabled=False)
-    t = Tikhon(db, llm, clock=clock, memory=Memory(db, None, clock), news=news)
     vid = db.create_viewer("Маша")
     if case.get("prev_visit_days"):
         clock.advance(-case["prev_visit_days"] * DAY)
@@ -148,7 +143,7 @@ def setup_case(case: dict, s, llm):
     for i, (role, text) in enumerate(case.get("history", [])):
         db.add_message(vid, role, text, ts=clock.now() - 300 + i * 30)
     if case.get("action") in (None, "idle"):
-        t.visits[vid] = db.start_visit(vid)
+        db.start_visit(vid)
         t.last_activity[vid] = clock.now() - 200
     return t, db, vid
 
@@ -156,7 +151,7 @@ def setup_case(case: dict, s, llm):
 def run_case(case: dict, s, llm) -> dict:
     t, db, vid = setup_case(case, s, llm)
     seen: dict = {}
-    orig_generate, orig_apply = t._generate, t._apply_analysis
+    orig_generate, orig_apply = t.speaker.generate, t.analysis.apply
 
     def spy_generate(ctx, strip_greeting):
         seen["prompt"] = build_messages(ctx)
@@ -166,7 +161,7 @@ def run_case(case: dict, s, llm) -> dict:
         seen["analysis"] = a
         return orig_apply(viewer_id, mid, a, *rest)
 
-    t._generate, t._apply_analysis = spy_generate, spy_apply
+    t.speaker.generate, t.analysis.apply = spy_generate, spy_apply
     t0 = time.time()
     action = case.get("action", "reply")
     if action == "greet":
@@ -218,15 +213,14 @@ def check_analysis(rec: dict) -> list[str]:
 
 
 def main(label: str) -> None:
-    s = get_settings()
+    s = Settings()
     llm = LLMClient(s)
-    out_dir = ROOT / "reply_evaluation" / "results"
+    out_dir = RESULTS
     out_dir.mkdir(exist_ok=True)
     recs = []
-    pause = float(os.environ.get("EVAL_PAUSE", "20"))   # бесплатный Groq: 8000 токенов в минуту
     for i, case in enumerate(CASES):
         if i:
-            time.sleep(pause)
+            time.sleep(s.eval_pause_seconds)
         rec = run_case(case, s, llm)
         rec["model"] = s.llm_model
         rec["analysis_issues"] = check_analysis(rec)
