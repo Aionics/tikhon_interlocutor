@@ -1,33 +1,33 @@
-"""Собирает статичный кадр стрима из слоёв (фон, сиденье, Тихон, спинка) -> web/img/frame.jpg.
+"""Собирает статичный кадр стрима из слоёв (фон, сиденье, Тихон, спинка) -> frontend/images/static_frame.jpg.
 
 Нужен как запасная картинка, если PixiJS не загрузился, и для README.
-uv run python tools/compose_frame.py [поза]
+uv run python -m scripts.build_static_frame [поза]
 
-Квадрат BODY совпадает с web/scene.js. Он подобран по исходному кадру с Тихоном:
-перебором масштаба и сдвига слоя «Тихон в кресле» до минимальной разницы с кадром.
+Где стоят слои, берётся из frontend/images/scene_layout.json — того же файла, что читает сцена в браузере.
 """
 from __future__ import annotations
 
+import json
 import sys
-from pathlib import Path
 
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parent.parent
+from backend.settings import ROOT
+
 IMG = ROOT / "frontend" / "images"
-W, H = 1344, 756
-BODY = (164, 96, 681)   # x, y, сторона квадрата; как в web/scene.js
+LAYOUT = json.loads((IMG / "scene_layout.json").read_text(encoding="utf-8"))
 
 
 def compose(pose: str = "normal") -> Image.Image:
+    w, h = LAYOUT["frame"]["width"], LAYOUT["frame"]["height"]
     bg = next(IMG / f"bg_room_light.{e}" for e in ("png", "jpeg", "jpg") if (IMG / f"bg_room_light.{e}").exists())
-    frame = Image.open(bg).convert("RGBA").resize((W, H))
-    x, y, size = BODY
+    frame = Image.open(bg).convert("RGBA").resize((w, h))
+    body = LAYOUT["body"]
     for name in ("chair_bottom", f"tikhon_{pose}", "chair_top"):
         p = IMG / f"{name}.png"
         if p.exists():
-            layer = Image.open(p).convert("RGBA").resize((size, size), Image.LANCZOS)
-            frame.paste(layer, (x, y), layer)
+            layer = Image.open(p).convert("RGBA").resize((body["size"], body["size"]), Image.LANCZOS)
+            frame.paste(layer, (body["x"], body["y"]), layer)
     return frame.convert("RGB")
 
 
