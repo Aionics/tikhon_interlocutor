@@ -1,0 +1,11 @@
+# Как память и хроника подаются модели. {ago} — «3 ч», «2 дн» и т. п.
+# visit_* — запасной пересказ визита, если модель не ответила.
+
+chronicle = '{ago} назад: {text}'
+visit = '{ago} назад: {summary}'
+recalled = '{ago} назад зритель писал: «{text}»'
+transcript_viewer = 'Зритель: '
+transcript_tikhon = 'Тихон: '
+visit_empty = 'Зритель заглянул ненадолго, почти не разговаривали.'
+visit_viewer_said = 'Зритель говорил: {said}'
+visit_tikhon_talked = 'Говорил в основном Тихон.'
