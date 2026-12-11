@@ -166,7 +166,7 @@ def create_app(settings: Settings | None = None, tikhon: Tikhon | None = None) -
     async def no_stale_frontend(request, call_next):
         # браузер перепроверяет js/css/html при каждой загрузке: после правок не нужен Ctrl+F5
         resp = await call_next(request)
-        if request.url.path == "/" or request.url.path.endswith((".js", ".css", ".html")):
+        if request.url.path == "/" or request.url.path.endswith((".js", ".css", ".html", ".png", ".jpg", ".jpeg")):
             resp.headers["Cache-Control"] = "no-cache"
         return resp
 
