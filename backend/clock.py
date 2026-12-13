@@ -49,6 +49,15 @@ MONTHS = ["января", "февраля", "марта", "апреля", "ма�
 STREAM_START = (2024, 4)      # весна 2024: переехал в Кузьминки и начал стримить
 
 
+SEASONS = ["winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer",
+           "autumn", "autumn", "autumn", "winter"]
+
+
+def season(dt: datetime) -> str:
+    """Время года по месяцу: winter / spring / summer / autumn."""
+    return SEASONS[dt.month - 1]
+
+
 def human_datetime(dt: datetime) -> str:
     """Полная дата для модели: без года она путает сроки."""
     return f"{WEEKDAYS[dt.weekday()]}, {dt.day} {MONTHS[dt.month - 1]} {dt.year} года, {dt:%H:%M} по Москве"

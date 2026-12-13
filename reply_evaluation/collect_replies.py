@@ -106,6 +106,11 @@ CASES: list[dict] = [
      "history": [("tikhon", "Вот, собираю тыкву, чтобы на крыльцо фонарь поставить."),
                  ("tikhon", "Тыква кривоватая вышла, ну да ладно.")],
      "action": "idle"},
+    {"id": "correction", "about": "Зритель поправил ошибку Тихона (признать, не выкручиваться)",
+     "history": [("viewer", "Как там Лера?"), ("tikhon", "Лере двадцать пять, а всё боится собеседований.")],
+     "say": "Погоди, ты же говорил, что Лере двадцать."},
+    {"id": "season_day", "about": "Что делал сегодня: рассказ по времени года, без летних примет зимой",
+     "say": "Чем сегодня занимался, кроме стрима?"},
 ]
 
 
@@ -213,6 +218,7 @@ def check_analysis(rec: dict) -> list[str]:
 
 
 def main(label: str) -> None:
+    sys.stdout.reconfigure(encoding="utf-8")   # консоль Windows не печатает часть символов ответа
     s = Settings()
     llm = LLMClient(s)
     out_dir = RESULTS
