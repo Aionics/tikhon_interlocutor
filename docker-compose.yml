@@ -1,4 +1,4 @@
-# docker compose up -d --build   ->   http://127.0.0.1:8000
+# docker compose up -d --build   ->   http://127.0.0.1:8818
 # Настройки модели берутся из .env (см. .env.example). База лежит в томе tikhon-data и переживает пересборку.
 services:
   tikhon:
@@ -15,8 +15,8 @@ services:
       EMBEDDINGS_ENABLED: "${EMBEDDINGS:-0}"
     ports:
       # Наружу только на localhost: авторизации в приложении нет, а каждый посетитель тратит лимит модели.
-      # Открывать в интернет — через nginx с паролем или поменять на "8000:8000".
-      - "127.0.0.1:8000:8000"
+      # Открывать в интернет — через nginx с паролем или поменять на "8818:8000".
+      - "127.0.0.1:8818:8000"
     volumes:
       - tikhon-data:/app/data
     extra_hosts:
