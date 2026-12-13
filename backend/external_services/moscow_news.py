@@ -1,4 +1,4 @@
-"""Новости Москвы из RSS (DESIGN 2.5, 3).
+"""Новости Москвы из RSS.
 
 Источники: mos.ru (официальные городские, берём всё) и m24.ru (много всего,
 оставляем только московское и мирное: город, транспорт, культура...).
@@ -90,7 +90,7 @@ class NewsService:
                  http: httpx.Client | None = None):
         self.db = db
         self.clock = db.clock
-        self.refresh_seconds = max(30, min(60, refresh_minutes)) * 60   # DESIGN: раз в 30–60 мин
+        self.refresh_seconds = max(30, min(60, refresh_minutes)) * 60   # не реже раза в час и не чаще раза в 30 мин
         self.enabled = enabled
         self.http = http
         self.last_error: str | None = None
