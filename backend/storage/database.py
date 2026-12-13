@@ -309,6 +309,25 @@ class Database:
                 (key, value),
             )
 
+    # --- языковые модели ------------------------------------------------
+    def add_model_endpoint(self, base_url: str, model: str, api_key: str, reasoning_effort: str) -> int:
+        with self.tx() as c:
+            cur = c.execute(
+                "INSERT INTO model_endpoints(base_url, model, api_key, reasoning_effort, created_at) VALUES (?, ?, ?, ?, ?)",
+                (base_url, model, api_key, reasoning_effort, self.clock.now()),
+            )
+            return int(cur.lastrowid)
+
+    def model_endpoints(self) -> list[sqlite3.Row]:
+        return self.query("SELECT * FROM model_endpoints ORDER BY id")
+
+    def get_model_endpoint(self, endpoint_id: int) -> sqlite3.Row | None:
+        return self.query_one("SELECT * FROM model_endpoints WHERE id = ?", (endpoint_id,))
+
+    def delete_model_endpoint(self, endpoint_id: int) -> None:
+        with self.tx() as c:
+            c.execute("DELETE FROM model_endpoints WHERE id = ?", (endpoint_id,))
+
     # --- новости --------------------------------------------------------
     def upsert_news(self, items: list[dict], is_sample: bool = False) -> int:
         added = 0
