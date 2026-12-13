@@ -110,3 +110,13 @@ CREATE TABLE IF NOT EXISTS news (
     fetched_at REAL NOT NULL,
     is_sample INTEGER NOT NULL DEFAULT 0
 );
+
+-- Языковые модели, добавленные из интерфейса. Какая выбрана — world.active_model (0 — из .env).
+CREATE TABLE IF NOT EXISTS model_endpoints (
+    id INTEGER PRIMARY KEY,
+    base_url TEXT NOT NULL,
+    model TEXT NOT NULL,
+    api_key TEXT NOT NULL DEFAULT '',
+    reasoning_effort TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL
+);
