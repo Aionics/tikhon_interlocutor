@@ -6,9 +6,15 @@ __pycache__/
 
 # Secrets and local state
 .env
+.env.*
+!.env.example
 data/
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
+*.log
+.claude/
 
 # Models / caches
 .cache/
