@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from backend.character_texts import LIFE_EVENTS, MEMORY_LINES
-from backend.clock import MSK, human_elapsed
+from backend.clock import MSK, human_elapsed, season
 from backend.storage.database import Database
 from backend.character.mood import MoodEngine
 
@@ -34,6 +34,7 @@ class Event:
     text: str
     d_energy: float = 0.0
     d_valence: float = 0.0
+    seasons: tuple[str, ...] = ()   # когда событие может случиться; пусто — в любое время года
 
 
 @dataclass(frozen=True)
@@ -51,7 +52,7 @@ class Plot:
 
 
 def _event(d: dict) -> Event:
-    return Event(d["text"], d["energy"], d["valence"])
+    return Event(d["text"], d["energy"], d["valence"], tuple(d.get("seasons", ())))
 
 
 def _stage(d: dict) -> Event | Fork:
@@ -132,7 +133,7 @@ class Stories:
         if n_minor == 0 and self.rng.random() < elapsed / MINOR_EVERY_SECONDS:
             n_minor = 1
         for ts in sorted(self._awake_times(last, now, n_minor)):
-            ev = self._pick_minor()
+            ev = self._pick_minor(season(datetime.fromtimestamp(ts, MSK)))
             if ev is not None:
                 events.append(self._record("minor", ev, ts))
 
@@ -177,10 +178,11 @@ class Stories:
                 x -= b - a
         return out
 
-    def _pick_minor(self) -> Event | None:
+    def _pick_minor(self, now_season: str) -> Event | None:
         recent = {r["text"] for r in self.db.chronicle(limit=12)}
-        fresh = [e for e in MINOR_POOL if not any(r.startswith(e.text[:40]) for r in recent)]
-        return self.rng.choice(fresh or MINOR_POOL)
+        fitting = [e for e in MINOR_POOL if not e.seasons or now_season in e.seasons]
+        fresh = [e for e in fitting if not any(r.startswith(e.text[:40]) for r in recent)]
+        return self.rng.choice(fresh or fitting)
 
     def _plot_step(self, start: float, end: float) -> Happened | None:
         active = [p for p in PLOTS if not self.is_done(p.id)]
