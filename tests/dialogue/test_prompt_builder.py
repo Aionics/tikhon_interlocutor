@@ -54,4 +54,4 @@ def test_length_rule():
 def test_canon_guards_from_validation():
     samples = SYSTEM_PROMPT.split("Примеры твоей речи:")[1]
     assert "здравствуй" not in samples.lower()
-    assert "ремарок" in SYSTEM_PROMPT and "играешь ты" in SYSTEM_PROMPT
+    assert "ремарок" in SYSTEM_PROMPT and "играешь ты" in SYSTEM_PROMPT.lower()

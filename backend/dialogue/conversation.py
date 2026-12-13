@@ -26,7 +26,7 @@ from backend.character.life_stories import Stories
 from backend.character.mood import MoodEngine, describe, pose
 from backend.character.style_adaptation import Adaptation, sample_length, style_notes
 from backend.character_texts import ANALYSIS, REPLY
-from backend.clock import human_datetime, human_elapsed, stream_age
+from backend.clock import human_datetime, human_elapsed, season, stream_age
 from backend.dialogue.message_analysis import MessageAnalysis, asks_news, explicit_signals
 from backend.dialogue.prompt_builder import PromptContext
 from backend.dialogue.speaking import Speaker
@@ -80,7 +80,8 @@ class Conversation:
         local = self.clock.local()
         ctx = PromptContext(
             task=task, length=length, viewer_nick=viewer["nickname"] if viewer else "",
-            now_text=SECTION["now_value"].format(datetime=human_datetime(local), stream_age=stream_age(local)),
+            now_text=SECTION["now_value"].format(datetime=human_datetime(local), stream_age=stream_age(local),
+                                                 season=REPLY["season"][season(local)]),
             mood_text=describe(self.mood.current()),
             style_notes=style_notes(params), facts=self.memory.facts_lines(viewer_id),
             open_topics=[t["text"] for t in self.memory.topics(viewer_id)],

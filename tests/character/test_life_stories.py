@@ -113,3 +113,15 @@ def test_night_gap_has_no_events_even_for_plots(tmp_path):
         st.rng = random.Random(seed)
         for e in ev:
             assert datetime.fromtimestamp(e.happened_at, MSK).hour not in range(1, 7)
+
+
+def test_minor_events_fit_the_season(tmp_path):
+    """В декабре нет уток на пруду, листьев и дождя."""
+    db, clock, mood, st = make(tmp_path)
+    for seed in range(30):
+        st.rng = random.Random(seed)
+        st.advance()
+        clock.advance(3 * 3600)
+    texts = " ".join(r["text"] for r in db.chronicle(limit=500))
+    assert texts
+    assert "утки" not in texts and "листья" not in texts and "дождь" not in texts
