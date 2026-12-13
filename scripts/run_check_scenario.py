@@ -5,6 +5,7 @@ uv run python -m scripts.run_check_scenario [выход.md]
 Шаги: знакомство → рассказ о себе → уход и возвращение (часы сдвигаются на сутки) →
 память → смена настроения → история о друге → новость → смена стиля → сброс.
 Пишет протокол в Markdown: реплики, время ответа, настроение, факты, журнал адаптации.
+Перед каждым шагом пауза EVAL_PAUSE секунд (лимит бесплатного API).
 База временная, настоящая не трогается.
 """
 from __future__ import annotations
@@ -17,10 +18,12 @@ from pathlib import Path
 from backend.assembly import build_conversation
 from backend.character.mood import describe
 from backend.clock import FakeClock
+from backend.dialogue.conversation import MAX_SILENCE_SECONDS
 from backend.settings import ROOT, Settings
 
 
 def main(out: Path) -> None:
+    sys.stdout.reconfigure(encoding="utf-8")   # консоль Windows не печатает часть символов ответа
     s = Settings()
     clock = FakeClock(time.time())
     t = build_conversation(s, clock=clock, db_path=Path(tempfile.mkdtemp()) / "scenario.db")
@@ -35,6 +38,7 @@ def main(out: Path) -> None:
         return f"бодрость {m.energy:+.2f}, настрой {m.valence:+.2f} ({describe(m)})"
 
     def run(title: str, gen, said: str | None = None) -> str:
+        time.sleep(s.eval_pause_seconds)            # у бесплатных API лимит токенов в минуту
         t0 = time.time()
         ev = list(gen) if gen is not None else []
         dt = time.time() - t0
@@ -86,8 +90,8 @@ def main(out: Path) -> None:
               f"{r['old_value']:.2f} → {r['new_value']:.2f}" for r in db.adaptation_log(vid)]
     lines.append("")
 
-    clock.advance(130)
-    run("9. Молчание больше двух минут: Тихон заговаривает сам", t.idle(vid))
+    clock.advance(MAX_SILENCE_SECONDS + 10)
+    run("9. Долгое молчание: Тихон заговаривает сам", t.idle(vid))
     t.adaptation.reset(vid)
     p = t.adaptation.get(vid)
     lines += ["## Сброс настроек общения", "",
