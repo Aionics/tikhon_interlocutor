@@ -18,3 +18,4 @@ frontend/images/temp
 *.db
 *.log
 *.bundle
+install.sh
