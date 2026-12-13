@@ -31,12 +31,14 @@ uv run python -m backend      # http://127.0.0.1:8000
 
 Интерфейс рассчитан на широкий экран. На узком (меньше 900 px) чат уходит вниз, поверх кадра.
 
-**Docker.** Настройки те же, из `.env`:
+**Docker на сервере.** Скрипт спросит модель и ключ, соберёт и запустит контейнер:
 
 ```bash
-cp .env.example .env              # вписать модель
-docker compose up -d --build      # http://127.0.0.1:8000
+git clone https://github.com/Aionics/tikhon_interlocutor.git
+cd tikhon_interlocutor && ./install.sh          # повторно: ./install.sh --update
 ```
+
+Вручную: `cp .env.example .env`, вписать модель, `docker compose up -d --build`.
 
 База хранится в томе `tikhon-data` и переживает пересборку. Порт открыт только на localhost: авторизации в приложении нет, а каждый посетитель тратит лимит модели. Для доступа снаружи поставьте перед ним nginx с паролем или замените в `docker-compose.yml` строку порта на `"8000:8000"`. Ollama на том же сервере доступна по адресу `LLM_BASE_URL=http://host.docker.internal:11434/v1`. Поиск по старой переписке в образе выключен, включается так: `EMBEDDINGS=1 docker compose up -d --build` (образ вырастет на несколько ГБ).
 
