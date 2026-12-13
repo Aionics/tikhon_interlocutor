@@ -28,3 +28,6 @@ Thumbs.db
 
 # Черновики картинок
 frontend/images/temp/
+
+# Текст задания: лежит локально, в репозиторий не кладём
+docs/assignment.pdf
