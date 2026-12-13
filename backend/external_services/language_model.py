@@ -10,6 +10,7 @@ import base64
 import logging
 import time
 from typing import Any, Iterator
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 import openai
@@ -39,6 +40,17 @@ def _retry_after(e: Exception) -> float:
     return max(10.0, min(120.0, v))
 
 
+def split_basic_auth(url: str) -> tuple[str, str, str]:
+    """https://user:pass@host/v1 -> ("https://host/v1", "user", "pass"). Без логина в адресе — пустые строки."""
+    p = urlsplit(url.strip())
+    if not p.username:
+        return url.strip(), "", ""
+    host = p.hostname or ""
+    if p.port:
+        host += f":{p.port}"
+    return urlunsplit((p.scheme, host, p.path, p.query, p.fragment)), p.username, p.password or ""
+
+
 # Ошибки, которые повтором не исправить (неверный ключ, плохой запрос).
 _NO_RETRY = (openai.AuthenticationError, openai.PermissionDeniedError, openai.BadRequestError,
              openai.NotFoundError)
@@ -47,21 +59,30 @@ _NO_RETRY = (openai.AuthenticationError, openai.PermissionDeniedError, openai.Ba
 class LLMClient:
     def __init__(self, settings: Settings, http_client: httpx.Client | None = None,
                  retries: int = 2, backoff: float = 1.5):
-        headers: dict[str, str] = {}
-        if settings.llm_basic_user:
-            token = base64.b64encode(f"{settings.llm_basic_user}:{settings.llm_basic_password}".encode()).decode()
-            headers["Authorization"] = f"Basic {token}"
-        self.model = settings.llm_model
-        self.reasoning_effort = settings.llm_reasoning_effort
+        self.timeout = settings.llm_timeout
         self.retries = retries
         self.backoff = backoff
+        self._http_client = http_client
+        self.configure(settings.llm_base_url, settings.llm_model, settings.llm_api_key,
+                       settings.llm_reasoning_effort, settings.llm_basic_user, settings.llm_basic_password)
+
+    def configure(self, base_url: str, model: str, api_key: str = "", reasoning_effort: str = "",
+                  basic_user: str = "", basic_password: str = "") -> None:
+        """Переключить модель на лету: следующий запрос пойдёт уже на новый адрес."""
+        headers: dict[str, str] = {}
+        if basic_user:
+            token = base64.b64encode(f"{basic_user}:{basic_password}".encode()).decode()
+            headers["Authorization"] = f"Basic {token}"
+        self.base_url = base_url
+        self.model = model
+        self.reasoning_effort = reasoning_effort
         self._client = openai.OpenAI(
-            base_url=settings.llm_base_url,
-            api_key=settings.llm_api_key or "none",
-            timeout=settings.llm_timeout,
+            base_url=base_url,
+            api_key=api_key or "none",
+            timeout=self.timeout,
             max_retries=0,
             default_headers=headers or None,
-            http_client=http_client,
+            http_client=self._http_client,
         )
 
     def _kwargs(self, messages: list[dict], max_tokens: int, temperature: float, json_mode: bool) -> dict[str, Any]:

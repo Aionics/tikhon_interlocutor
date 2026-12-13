@@ -149,3 +149,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
   letter-spacing: .02em; animation: awayPulse 3s ease-in-out infinite; }
 #away-left { display: block; font-size: 13px; opacity: .7; text-align: center; margin-top: 4px; }
 @keyframes awayPulse { 50% { opacity: .75; } }
+
+/* выбор языковой модели */
+.model-row { display: flex; gap: 6px; }
+.model-row select, .model-form input { flex: 1; min-width: 0; padding: 7px 8px; border-radius: 6px; border: 1px solid var(--line); background: rgba(0,0,0,.4); color: var(--text); font: inherit; }
+.model-row button { border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--muted); }
+.model-row button:hover:not(:disabled) { color: var(--danger); }
+.model-form { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.model-form button { padding: 8px; border: 0; border-radius: 6px; background: var(--accent); color: #1b1407; font-weight: 600; }

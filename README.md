@@ -23,6 +23,8 @@ uv run python -m backend      # http://127.0.0.1:8000
 - **Groq**, бесплатный ключ на https://console.groq.com/keys: `LLM_BASE_URL=https://api.groq.com/openai/v1`, `LLM_API_KEY=<ключ>`, `LLM_MODEL=openai/gpt-oss-120b`, `LLM_REASONING_EFFORT=` (пусто). Отвечает быстро, но у бесплатного ключа маленький лимит.
 - **Ollama** локально или на своём сервере: `ollama pull gemma4:e4b`, остальное по умолчанию. Нужно около 10 ГБ памяти, видеокарта не обязательна. Сервер за nginx с basic auth: `LLM_BASIC_USER`, `LLM_BASIC_PASSWORD`.
 
+Модель можно сменить и без перезапуска: на вкладке «О стриме», в разделе «Языковая модель», добавьте адрес, имя модели и ключ, потом выбирайте из списка. Модель из `.env` всегда остаётся в списке. Ключи хранятся в базе и обратно в браузер не отдаются. Логин и пароль для basic auth пишутся прямо в адресе: `https://user:pass@host/v1`.
+
 Остальные настройки (все необязательные): `DB_PATH` (файл базы, по умолчанию `data/tikhon.db`), `NEWS_ENABLED` и `NEWS_REFRESH_MINUTES` (45), `EMBEDDINGS_ENABLED`, `HOST`, `PORT`, `LLM_TIMEOUT`. Полный список с пояснениями в `.env.example`.
 
 **Поиск по старой переписке** включается командой `uv sync --extra embeddings` (около 1 ГБ, модель `multilingual-e5-small` скачается при первом запуске). Без него всё работает, только Тихон не вспоминает давние сообщения.

@@ -1,8 +1,9 @@
 // Вкладка «О стриме»: настроение Тихона и что его изменило, подстройка под зрителя и её журнал,
-// что Тихон помнит (можно стереть), его жизнь, сброс настроек общения.
+// что Тихон помнит (можно стереть), его жизнь, сброс настроек общения, выбор языковой модели.
 import { api } from "./api.js";
 import { addMessage } from "./chat.js";
 import { $, el } from "./dom.js";
+import { renderModels } from "./model_settings.js";
 import { session } from "./session.js";
 
 const PARAM_NAMES = {
@@ -111,4 +112,8 @@ export async function renderAbout() {
     renderAbout();
   };
   root.append(reset);
+
+  const models = el("div");
+  root.append(models);
+  renderModels(models);
 }
