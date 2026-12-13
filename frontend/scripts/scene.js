@@ -1,4 +1,4 @@
-// Сцена стрима на PixiJS (DESIGN 4.5).
+// Сцена стрима на PixiJS.
 // Слои: комната (светлая + затемнённая копия, смешение по настроению), свет лампы,
 // монитор с блочной игрой и пиксельной копией чата, цифровые часы, Тихон (дыхание,
 // колыхание шерсти, позы), пар над кружкой, зерно, «лаг» с помехами.
@@ -56,7 +56,7 @@ async function startPixi(P) {
   root.appendChild(app.canvas);
 
   const tryLoad = async (url) => { try { return await P.Assets.load(url); } catch (_) { return null; } };
-  // картинки из docs/image_assets.md подхватываются сами: png или jpeg, любого размера (растягиваются на кадр)
+  // картинки (см. docs/design.md, «Графика») подхватываются сами: png или jpeg, любого размера (растягиваются на кадр)
   const firstOf = async (...urls) => { for (const u of urls) { const t = await tryLoad(u); if (t) return t; } return null; };
   const bgTex = await firstOf(IMG + "bg_room_light.png", IMG + "bg_room_light.jpeg", IMG + "bg_room_light.jpg");
   const darkTex = await firstOf(IMG + "bg_room_dark.png", IMG + "bg_room_dark.jpeg", IMG + "bg_room_dark.jpg");
