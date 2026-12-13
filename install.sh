@@ -80,9 +80,9 @@ docker compose up -d --build
 say "Жду ответа сервера"
 for _ in $(seq 1 30); do
   if docker compose exec -T tikhon python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)" >/dev/null 2>&1; then
-    say "Готово: http://127.0.0.1:8000 (на сервере)."
+    say "Готово: http://127.0.0.1:8818 (на сервере)."
     echo "Порт открыт только на localhost: снаружи заходите через nginx с паролем или SSH-туннель:"
-    echo "  ssh -L 8000:127.0.0.1:8000 <сервер>"
+    echo "  ssh -L 8818:127.0.0.1:8818 <сервер>"
     echo "Логи: docker compose logs -f   Остановить: docker compose down   База: том tikhon-data"
     exit 0
   fi
