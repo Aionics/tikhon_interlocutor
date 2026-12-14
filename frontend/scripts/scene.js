@@ -194,8 +194,7 @@ async function startPixi(P) {
     // центр свободной области смотрит на Тихона и стол (x ≈ 640 в кадре)
     let x = freeW / 2 - 640 * scale;
     x = Math.min(0, Math.max(vw - W * scale, x));
-    let y = (vh - H * scale) / 2;
-    if (narrow) y = Math.min(0, Math.max(vh - H * scale, vh * 0.27 - 400 * scale));
+    const y = (vh - H * scale) / 2;
     world.position.set(x, y);
   }
   app.renderer.on("resize", layout);

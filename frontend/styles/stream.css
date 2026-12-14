@@ -134,10 +134,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #login-list button { margin: 8px 6px 0 0; padding: 5px 10px; border-radius: 14px; border: 1px solid var(--line); background: none; }
 
 /* --- узкий экран: чат уходит вниз, поверх нижней части кадра --- */
+/* узкий экран: кадр целиком сверху (16:9, как кадр 1344×756), чат под ним на всю оставшуюся высоту */
 @media (max-width: 900px) {
-  :root { --ov-width: 0px; }
-  #overlay { top: auto; left: 0; width: auto; height: 46vh; border-left: 0; border-top: 1px solid var(--line); }
-  #subtitles { bottom: calc(46vh + 10px); max-width: calc(100% - 24px); font-size: 16px; }
+  :root { --ov-width: 0px; --stage-h: min(56.25vw, 45vh); }
+  #stage { bottom: auto; height: var(--stage-h); }
+  #overlay { top: var(--stage-h); left: 0; width: auto; height: auto; border-left: 0; border-top: 1px solid var(--line); }
+  #live-badge { top: 8px; left: 8px; padding: 3px 7px; font-size: 11px; }
+  #subtitles { bottom: 6px; max-width: calc(100% - 16px); padding: 4px 10px; font-size: 13px; }
 }
 
 .icon-btn { background: transparent; border: 0; color: inherit; font-size: 18px; cursor: pointer;
